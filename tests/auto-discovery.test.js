@@ -20,7 +20,7 @@ test('watcher-ignore rows keep their link and count as existing (tag rows are ne
 });
 
 test('sync.js uses it: the "new variant" test checks the all-rows set', () => {
-    const src = fs.readFileSync(require('node:path').join(__dirname, '..', 'pages', 'api', 'sync.js'), 'utf8');
+    const src = fs.readFileSync(require('node:path').join(__dirname, '..', 'lib', 'auto-discovery-run.js'), 'utf8');   // the function moved out of sync.js (same code)
     assert.match(src, /ruleVariantIdSet\(initialRules\)/);
     assert.match(src, /!existingVariantIds\.includes\(vId\) && !haveRule\.has\(vId\)/);
 });
