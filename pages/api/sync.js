@@ -13,7 +13,7 @@ import { decideReviewFlag } from '../../lib/review-flag';
 import { createFailureTracker } from '../../lib/vendor-page-failures';
 import { guardAfterWatcher } from '../../lib/guard-trigger';
 import { compareAtForPriceWrite } from '../../lib/compare-at';
-import { ruleVariantIdSet } from '../../lib/auto-discovery';
+import { ruleVariantIdSet, isSelectiveSync } from '../../lib/auto-discovery';
 import { fetchVendorText, isPoliteRule, gapMs } from '../../lib/watcher-fetch';
 import { matchColourHoles, readProject321 } from '../../lib/watcher-project321';
 import { isPhilWood, matchPhilWood } from '../../lib/watcher-philwood';
@@ -268,7 +268,7 @@ async function runAutoDiscovery(adminToken, supabase, initialRules) {
 
     if (newVariants.length > 0) {
       console.log(`[AUTO-DISCOVERY] Adding ${newVariants.length} new variants for product ${productId}.`);
-      await supabase.from('watcher_rules').upsert(newVariants, { onConflict: 'shopify_variant_id' });
+      await supabase.from('watcher_rules').upsert(newVariants, { onConflict: 'shopify_variant_id', ignoreDuplicates: true });   // only ever INSERT: an existing rule keeps its link, tags and settings
       totalAdded += newVariants.length;
     }
   }
@@ -327,8 +327,8 @@ export default async function handler(req, res) {
 
     const adminToken = await getShopifyToken();
 
-    // AUTO DISCOVERY PHASE
-    if (rules.length > 0) {
+    // AUTO DISCOVERY PHASE (not for a selective call: it only sees some of a product's rules and would re-write the others, lib/auto-discovery.js isSelectiveSync)
+    if (rules.length > 0 && !isSelectiveSync(req)) {
       console.log(`[SYNC] Running Auto-Discovery phase...`);
       const autoRes = await runAutoDiscovery(adminToken, supabase, rules);
       if (autoRes.totalAdded > 0 || autoRes.totalDeleted > 0) {
