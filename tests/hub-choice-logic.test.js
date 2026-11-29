@@ -157,8 +157,9 @@ test('Berd inserts: only when the hub is not tagged hook flange or insert-not-re
 // ---------------------------------------------------------------- naming
 test('naming: titles, handles, SEO title chain (47 to 59 characters) for the four products, rule names unique', () => {
     const four = ['Reserve 30|DH Mullet', 'Reserve 30|DH', 'DT Swiss FR 571 Mullet', 'DT Swiss FR 571'].map(hubChoiceNames);
-    assert.equal(four[0].title, 'LoamLabs Reserve 30|DH Mullet Wheelset | Custom-built MTB/Gravel Wheels');
-    assert.equal(four[3].handle, 'loamlabs-dt-swiss-fr-571-wheelset'); assert.equal(four[0].handle, 'loamlabs-reserve-30-dh-mullet-wheelset');
+    assert.equal(four[0].title, 'Reserve 30|DH Mullet Wheelset | Custom-built MTB/Gravel Wheels');   // no "LoamLabs" in a wheel build title since Nov 28
+    assert.equal(four[3].handle, 'dt-swiss-fr-571-wheelset'); assert.equal(four[0].handle, 'reserve-30-dh-mullet-wheelset');
+    assert.equal(four[0].legacyHandle, 'loamlabs-reserve-30-dh-mullet-wheelset');
     four.forEach((n) => { assert.ok(n.seoTitle.length >= 47 && n.seoTitle.length <= 59, n.seoTitle); assert.equal(n.seoTitleInRange, true); assert.match(n.seoTitle, /6-Bolt/); });
     assert.equal(four[1].seoTitle, 'Reserve 30|DH 6-Bolt Wheelset, Choose Your Hub | LoamLabs');       // the contract pattern fits when it can
     assert.equal(four[0].seoTitle, 'Reserve 30|DH Mullet 6-Bolt Wheelset, Choose Hub | LoamLabs');       // the contract pattern is 64 characters here

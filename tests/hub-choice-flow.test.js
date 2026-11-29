@@ -198,6 +198,8 @@ test('plan: a part that does not exist, a rule name or handle that is taken, and
     assert.ok(p3.blockers.some((b) => b.code === 'RULE_NAME_EXISTS'));
     const w4 = makeHubWorld(); const s4 = makeHubStore(w4, { masters: [{ handle: 'loamlabs-reserve-30-dh-mullet-wheelset', title: 'old' }] });
     assert.ok((await planHubChoice({ store: s4, db: makeDb(), config: w4.config(), lengthsCsv: makeLengthsCsv(w4) })).blockers.some((b) => b.code === 'DUPLICATE_BUILD'));
+    const w4b = makeHubWorld(); const s4b = makeHubStore(w4b, { masters: [{ handle: 'reserve-30-dh-mullet-wheelset', title: 'Reserve 30|DH Mullet Wheelset | Custom-built MTB/Gravel Wheels' }] });   // the renamed master (no LoamLabs)
+    assert.ok((await planHubChoice({ store: s4b, db: makeDb(), config: w4b.config(), lengthsCsv: makeLengthsCsv(w4b) })).blockers.some((b) => b.code === 'DUPLICATE_BUILD'));
     const w5 = makeHubWorld(); const db5 = makeDb(); const first = await planHubChoice({ store: makeHubStore(w5), db: db5, config: w5.config(), lengthsCsv: makeLengthsCsv(w5) });
     await db5.createRun({ runId: 'r1', fingerprint: first.fingerprint, status: 'created', name: 'x', record: {} });
     assert.ok((await planHubChoice({ store: makeHubStore(w5), db: db5, config: w5.config(), lengthsCsv: makeLengthsCsv(w5) })).blockers.some((b) => b.code === 'DUPLICATE_BUILD'));
