@@ -32,8 +32,8 @@ test('naming: proposes the short name, builds title/handle/rule name, blocks the
   const p = proposeName({ frontRimTitle: 'Reserve 30|XC SL Carbon Rim', rearRimTitle: 'Reserve 30|XC SL Carbon Rim', frontHubTitle: 'DT Swiss 240 SP Front Hub - Centerlock - 15x110mm', spokeTitle: 'Sapim Laser Spokes - Straight Pull' });
   assert.equal(p.name, 'Reserve 30|XC SL + DT Swiss 240 SP');
   const d = derive(p.name);
-  assert.equal(d.title, 'LoamLabs Reserve 30|XC SL + DT Swiss 240 SP Wheelset | Custom-built MTB/Gravel Wheels');
-  assert.equal(d.handle, 'loamlabs-reserve-30-xc-sl-dt-swiss-240-sp-wheelset');
+  assert.equal(d.title, 'Reserve 30|XC SL + DT Swiss 240 SP Wheelset | Custom-built MTB/Gravel Wheels');
+  assert.equal(d.handle, 'reserve-30-xc-sl-dt-swiss-240-sp-wheelset'); assert.equal(d.legacyHandle, 'loamlabs-reserve-30-xc-sl-dt-swiss-240-sp-wheelset');
   assert.equal(d.ruleName, 'LoamLabs Reserve 30|XC SL + DT Swiss 240 SP');
   assert.equal(d.seoTitle, 'Reserve 30|XC SL + DT Swiss 240 SP Wheelset | LoamLabs');
   assert.ok(proposeName({ frontRimTitle: 'A Carbon Rim', rearRimTitle: 'B Carbon Rim', frontHubTitle: 'H Front Hub', spokeTitle: 'Berd PolyLight' }).name.endsWith('H Berd'));
@@ -78,7 +78,7 @@ test('plan: happy path shows every write, is DRAFT, and writes nothing to the st
   assert.equal(plan.product.status, 'DRAFT'); assert.deepEqual(plan.product.tags, ['loamlabs-build']); assert.equal(plan.product.templateSuffix, 'loamlabs-build');
   assert.equal(plan.product.vendor, 'LoamLabs'); assert.equal(plan.product.productType, 'LoamLabs Preconfigured Wheelset');
   assert.equal(plan.name, 'Reserve 30|HD + Onyx Vesper');
-  assert.equal(plan.product.title, 'LoamLabs Reserve 30|HD + Onyx Vesper Wheelset | Custom-built MTB/Gravel Wheels');
+  assert.equal(plan.product.title, 'Reserve 30|HD + Onyx Vesper Wheelset | Custom-built MTB/Gravel Wheels');
   const mf = Object.fromEntries(plan.product.metafields.map((m) => [m.key, m]));
   assert.equal(mf.hidden.value, '1'); assert.equal(mf.hidden.namespace, 'seo');
   assert.deepEqual(JSON.parse(mf.build_recipe.value).parts, s.recipe.parts);
@@ -187,14 +187,16 @@ test('plan: duplicate protection by fingerprint, by existing master recipe and b
   assert.ok(codes(again.blockers).includes('DUPLICATE_BUILD'));
   s = setup({}, { masters: [{ productGid: 'g', handle: 'x', title: 'Existing', recipeRaw: JSON.stringify({ parts: setup().recipe.parts }) }] });
   assert.ok(codes((await planOf(s)).blockers).includes('DUPLICATE_BUILD'));
-  s = setup({}, { masters: [{ productGid: 'g', handle: 'loamlabs-reserve-30-hd-onyx-vesper-wheelset', title: 'Same handle', recipeRaw: '{}' }] });
+  s = setup({}, { masters: [{ productGid: 'g', handle: 'loamlabs-reserve-30-hd-onyx-vesper-wheelset', title: 'Same handle', recipeRaw: '{}' }] });   // made before Nov 28
+  assert.ok(codes((await planOf(s)).blockers).includes('DUPLICATE_BUILD'));
+  s = setup({}, { masters: [{ productGid: 'g', handle: 'reserve-30-hd-onyx-vesper-wheelset', title: 'Same handle, renamed', recipeRaw: '{}' }] });   // the renamed master
   assert.ok(codes((await planOf(s)).blockers).includes('DUPLICATE_BUILD'));
 });
 
 test('plan: name edits flow through; forbidden brand blocks; price override gives margin', async () => {
   const s = setup();
   const plan = await planOf(s, { name: 'Reserve 30|HD + Onyx Vesper Trail', price: 2000 });
-  assert.match(plan.product.title, /Vesper Trail Wheelset/); assert.equal(plan.product.handle, 'loamlabs-reserve-30-hd-onyx-vesper-trail-wheelset');
+  assert.match(plan.product.title, /Vesper Trail Wheelset/); assert.equal(plan.product.handle, 'reserve-30-hd-onyx-vesper-trail-wheelset');
   assert.equal(plan.rules[0].newRule.name, 'LoamLabs Reserve 30|HD + Onyx Vesper Trail');
   assert.equal(plan.margin.price, 2000); assert.equal(plan.suggestedPrice, 2100.75);
   assert.ok(codes((await planOf(s, { name: 'WAO Union + X' })).blockers).includes('NAME_FORBIDDEN'));
