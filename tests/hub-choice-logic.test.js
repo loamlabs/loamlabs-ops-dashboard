@@ -57,9 +57,9 @@ test('variant price: builder total (parts + 2 x assembly) minus 10 percent; a ma
     const base = { frontRim: 649, rearRim: 649, frontHub: 240, rearHub: 510, spokes: 54.99, nipples: 19.99, hubVendor: 'Industry Nine', rimVendor: 'Reserve' };
     const p = variantPrice(base);
     assert.equal(p.listTotal, 2297.96);                                      // 1298 + 750 + 2 x 54.99 + 2 x 19.99 + 2 x 50
-    assert.equal(p.builderPrice, 2068.16); assert.equal(p.price, 2068.16); assert.equal(p.overridden, false);
+    assert.equal(p.builderPrice, 2068.20); assert.equal(p.price, 2068.20); assert.equal(p.overridden, false);   // exact builder total: each line minus its floored 10% (was round(list x 0.9) = 2068.16)
     const o = variantPrice({ ...base, override: 1999 });
-    assert.equal(o.price, 1999); assert.equal(o.builderPrice, 2068.16); assert.equal(o.overridden, true);
+    assert.equal(o.price, 1999); assert.equal(o.builderPrice, 2068.20); assert.equal(o.overridden, true);
     // the same method as master 4 (Onyx Vesper, assembly $80 per wheel): 2403.00 -> 2162.70
     assert.equal(variantPrice({ frontRim: 649, rearRim: 649, frontHub: 245, rearHub: 550, spokes: 55, nipples: 20, hubVendor: 'Onyx Racing', rimVendor: 'Reserve' }).builderPrice, 2162.70);
 });
