@@ -70,7 +70,7 @@ test('plan rules: 12 on the one rim product with spacing, sizes, hubColorsAny an
 test('plan: price per variant is the builder total minus 10%, assembly from the builder table, hubs differ by price and by assembly rate', async () => {
     const { plan } = await setup();
     const m = (hub, sp) => plan.matrix.find((x) => x.hub === hub && x.spacing === sp);
-    assert.equal(m('Industry Nine Hydra2', 'A').price, 2068.16);          // (1298 + 750 + 109.98 + 39.98 + 100) x 0.9
+    assert.equal(m('Industry Nine Hydra2', 'A').price, 2068.20);          // the builder total, every line minus its own floored 10%: 584.10 x 2 + 216 + 459 + 99 + 36 + 90
     assert.equal(m('Industry Nine Hydra2', 'A').assemblyPerWheel, 50);
     assert.equal(m('Hope Pro 5', 'A').assemblyPerWheel, 70);
     assert.match(m('e*thirteen Sidekick GR', 'A').assemblyRule, /no rate in the builder/);

@@ -25,7 +25,10 @@ test('discount per unit: floor of the 10% in cents (real orders: 319.99 -> 288.0
 // ---------------------------------------------------------------- old products price exactly as before
 test('old model: variantPrice without perSpoke / hookFlange is the old formula, to the cent', () => {
     const p = { frontRim: 649, rearRim: 649, frontHub: 240, rearHub: 510, spokes: 54.99, nipples: 19.99, hubVendor: 'Industry Nine', rimVendor: 'Reserve', override: null };
-    const old = round2(round2(649 + 649 + 240 + 510 + 2 * 54.99 + 2 * 19.99 + 2 * 50) * 0.9);
+    // the EXACT builder total (Nov 29): every line minus its own floored 10% (floor of 10% of the unit price in cents), summed; the old model uses the flat spoke price once per wheel
+    const d = (x) => discountedUnit(x);
+    const old = round2(d(649) * 2 + d(240) + d(510) + 2 * d(54.99) + 2 * d(19.99) + 2 * d(50));
+    assert.equal(old, 2068.2);
     const r = variantPrice(p);
     assert.equal(r.builderPrice, old); assert.equal(r.price, old); assert.equal(r.assembly.perWheel, 50);
     assert.equal(r.perSpoke, undefined);
@@ -39,8 +42,8 @@ test('per-spoke: spokes = price x each wheel\'s count, discounted per unit; the 
     const r = variantPrice({ ...p, perSpoke: { price: 1.72, frontCount: 32, rearCount: 32 } });
     const rest = round2(649 + 649 + 240 + 510 + 2 * 19.99 + 2 * 50);
     assert.equal(r.listTotal, round2(rest + 2 * 32 * 1.72));
-    assert.equal(r.builderPrice, round2(round2(rest * 0.9) + 2 * round2(32 * 1.55)));
-    assert.equal(r.builderPrice, 2068.38);
+    assert.equal(r.builderPrice, round2(2 * discountedUnit(649) + discountedUnit(240) + discountedUnit(510) + 2 * discountedUnit(19.99) + 2 * discountedUnit(50) + 2 * round2(32 * 1.55)));   // every line on its own
+    assert.equal(r.builderPrice, 2068.4);
     assert.deepEqual(r.perSpoke.front, { list: 55.04, discounted: 49.6 });
     // different counts front and rear
     const r2 = variantPrice({ ...p, perSpoke: { price: 1.72, frontCount: 24, rearCount: 28 } });
@@ -96,14 +99,14 @@ const asEach = (w) => { w.builder.title = 'Black / Each'; w.builder.price = 1.72
 
 test('hub-choice plan: old "-" spoke variant prices exactly as before; a per-spoke variant prices spokes x the wheel count and says so', async () => {
     const old = await hubPlan();
-    assert.equal(old.ok, true); assert.equal(Number(old.variants[0].price), 2068.16);
+    assert.equal(old.ok, true); assert.equal(Number(old.variants[0].price), 2068.2);
     assert.equal(old.notes.some((n) => /priced per spoke/.test(n)), false);
     const each = await hubPlan(asEach);
     assert.equal(each.ok, true, JSON.stringify(each.blockers));
-    assert.equal(Number(each.variants[0].price), 2068.38);
+    assert.equal(Number(each.variants[0].price), 2068.4);
     assert.ok(each.notes.some((n) => /priced per spoke \(\$1\.72 each\).*32 spokes/.test(n)));
     // the cost / margin side counts the same spokes: parts cost includes 2 x 32 spokes at the per-spoke cost
-    assert.equal(Number(each.matrix[0].price), 2068.38);
+    assert.equal(Number(each.matrix[0].price), 2068.4);
 });
 
 test('hub-choice plan: hook flange hubs get the half fee; classic hubs in the same world do not', async () => {
@@ -145,4 +148,29 @@ test('Signature plan: a per-spoke build counts price x the rim hole count in the
     assert.ok(line(perPlan, 'frontSpokes').label.endsWith(' x 28'));
     assert.equal(perPlan.partsSum, round2(oldPlan.partsSum - 2 * 54.99 + 2 * round2(1.72 * 28)));
     assert.equal(perPlan.colours.spoke.offered.includes('Black'), true);
+});
+
+// ---------------------------------------------------------------- exact builder total (Jerry, Nov 29): a master shows exactly what the builder charges
+test('exact total: the sum of the lines, each minus its own floored 10%; never the rounded total x 0.9 (which came out 2 to 5 cents lower)', () => {
+    const p = { frontRim: 649, rearRim: 649, frontHub: 240, rearHub: 510, spokes: 0, nipples: 19.99, hubVendor: 'Industry Nine', rimVendor: 'Reserve', perSpoke: { price: 1.72, frontCount: 32, rearCount: 32 } };
+    const exact = variantPrice(p).builderPrice;
+    const oldRule = round2(round2((variantPrice(p).listTotal - 2 * 55.04) * 0.9) + 2 * 49.6);   // PR #34 formula
+    assert.equal(exact, 2068.4); assert.equal(oldRule, 2068.38); assert.ok(exact > oldRule);
+    // a unit price whose 10% has a fraction of a cent: 19.99 -> 1.99 off (floor), not 2.00
+    assert.equal(discountedUnit(19.99), 18); assert.equal(discountedUnit(54.99), 49.5); assert.equal(discountedUnit(1.72), 1.55); assert.equal(discountedUnit(212.5), 191.25);
+});
+
+test('exact total: the Project321 hub-choice case (front 212.50, rear 432.50, Reserve 30|DH, Sapim Race Each 1.72 x 32): 1,973.66 -> the exact builder number', () => {
+    const p = { frontRim: 649, rearRim: 649, frontHub: 212.5, rearHub: 432.5, spokes: 0, nipples: 19.99, hubVendor: 'Project321', rimVendor: 'Reserve', perSpoke: { price: 1.72, frontCount: 32, rearCount: 32 } };
+    const r = variantPrice(p);
+    assert.equal(r.assembly.perWheel, 50);   // Project321 has no hub rate: the Reserve rim rate
+    assert.equal(r.builderPrice, round2(2 * discountedUnit(649) + discountedUnit(212.5) + discountedUnit(432.5) + 2 * discountedUnit(19.99) + 2 * discountedUnit(50) + 2 * round2(32 * 1.55)));
+});
+
+test('exact total: a hook flange hub pays the half fee on its own line; different front and rear counts; the override still wins', () => {
+    const p = { frontRim: 656.27, rearRim: 656.27, frontHub: 149, rearHub: 399, spokes: 0, nipples: 20, hubVendor: 'Berd', rimVendor: 'DT Swiss', hookFlange: true, perSpoke: { price: 13.44, frontCount: 28, rearCount: 28 } };
+    const r = variantPrice(p);
+    assert.equal(r.assembly.perWheel, 30);
+    assert.equal(r.builderPrice, round2(2 * discountedUnit(656.27) + discountedUnit(149) + discountedUnit(399) + 2 * discountedUnit(20) + 2 * discountedUnit(30) + 2 * round2(28 * discountedUnit(13.44))));
+    assert.equal(variantPrice({ ...p, override: 1000 }).price, 1000); assert.equal(variantPrice({ ...p, override: 1000 }).builderPrice, r.builderPrice);
 });
