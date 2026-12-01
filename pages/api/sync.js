@@ -18,7 +18,7 @@ import { runAutoDiscovery } from '../../lib/auto-discovery-run';
 import { fetchVendorText, isPoliteRule, gapMs } from '../../lib/watcher-fetch';
 import { matchColourHoles, readProject321 } from '../../lib/watcher-project321';
 import { isPhilWood, matchPhilWood } from '../../lib/watcher-philwood';
-import { createFlipLimiter, isStockOnly, priceDecision, priceLines, PRICE_CAP, needsSecondRun, closeNeedsApproval, flipCapFor, confirmedTwice, timeBudgetExceeded, urlBreakerTripped, groupLines, productOfTitle, hasTag } from '../../lib/watcher-safety';
+import { createFlipLimiter, isStockOnly, priceDecision, priceLines, PRICE_CAP, needsSecondRun, closeNeedsApproval, flipCapFor, confirmedTwice, timeBudgetExceeded, urlBreakerTripped, groupLines, autoStockLines, AUTO_PRICE_LABEL, productOfTitle, hasTag } from '../../lib/watcher-safety';
 import { withoutSkippedLengths } from '../../lib/spoke-length-skip';
 import { spacingOf, driverStates, planFreehubList } from '../../lib/freehub-follow';
 import { resolveFreehubLists, planFreehubWrites } from '../../lib/freehub-lists';
@@ -1079,7 +1079,7 @@ const currentBtiFlag = variant.btiMonitor ? (variant.btiMonitor.value === 'true'
     // grouped lines: baseline proposals, flips that wait for a second run, auto-approved closes/opens, the flip cap, the time stop
     groupLines(baselineItems).forEach((l) => attention.push({ title: 'Baseline (nothing written)', reason: l }));
     groupLines(heldOnceItems).forEach((l) => attention.push({ title: 'Waiting for a second run', reason: l }));
-    groupLines(autoApprovedItems).forEach((l) => stockChanges.push({ title: l, action: '📦 Auto-approved' }));
+    autoStockLines(autoApprovedItems).forEach((l) => stockChanges.push(l));   // label says what the Watcher did (closed / reopened), nobody approved it
     // freehub lists (tag 'freehub-follow'): one line per hub, at most 10 list changes per run; 'baseline' writes only our own observation, never the list
     const freehubCap = createFlipLimiter(10);
     for (const [fhProductId, job] of freehubJobs.entries()) {
@@ -1118,7 +1118,7 @@ const currentBtiFlag = variant.btiMonitor ? (variant.btiMonitor.value === 'true'
     flipLimiter.lines().forEach((l) => attention.push({ title: 'Sync safety stop', reason: l }));
     priceLines(basePriceItems, 'would be repriced').forEach((l) => attention.push({ title: 'Baseline prices (nothing written)', reason: l }));
     priceLines(waitPriceItems, 'wait for a second run at the same vendor price').forEach((l) => attention.push({ title: 'Waiting for a second run (price)', reason: l }));
-    priceLines(autoPriceItems, 'repriced').forEach((l) => stockChanges.push({ title: l, action: '💲 Auto-approved price' }));
+    priceLines(autoPriceItems, 'repriced').forEach((l) => stockChanges.push({ title: l, action: AUTO_PRICE_LABEL }));
     Object.entries(priceLimiter.held).forEach(([v, n]) => attention.push({ title: 'Sync safety stop (prices)', reason: `${v}: ${n} price change${n === 1 ? '' : 's'} NOT written this run (limit of ${PRICE_CAP} per vendor per run reached). They are picked up on the next run.` }));
     if (stoppedForTime > 0) attention.push({ title: 'Sync stopped for time', reason: `The run reached 270 s and stopped cleanly; ${stoppedForTime} rule${stoppedForTime === 1 ? '' : 's'} were not checked today.` });
 
