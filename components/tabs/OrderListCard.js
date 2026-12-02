@@ -42,7 +42,36 @@ function SpokeTable({ sides, showReason }) {
   );
 }
 
+// A Standard order's I9 parts list (ol.scope "parts"): only D hubs and E rims, each only when it has a line; no pre-built, spoke or cart-link areas.
+function PartsBody({ ol }) {
+  const secs = [ol.hubs, ol.rims].filter((s) => s.wheels.length);
+  return (
+    <div className="space-y-5" data-testid="order-list-parts">
+      {secs.length ? null : <p className="text-zinc-500">No I9 hubs or rims in this order.</p>}
+      {secs.map((s) => (
+        <div className="os-keep" key={s.title}>
+          <h4 className="font-black uppercase text-xs mb-1">{s.title}</h4>
+          <ul className="list-disc ml-5">{s.wheels.map((w, i) => <li key={w.position + i}>{w.positionLabel}: {w.display}</li>)}</ul>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function OrderListCard({ ol, label }) {
+  const parts = ol.scope === 'parts';
+  if (parts) {
+    return (
+      <section className="os-sec os-ol bg-white rounded-3xl border border-zinc-200 p-6 text-sm" data-testid="order-list">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+          <h3 className="os-heading text-xl font-black italic uppercase">I9 parts to order</h3>
+          {ol.text ? <CopyBtn text={ol.text} label="Copy as text" /> : null}
+        </div>
+        {label ? <p className="text-xs font-bold text-amber-800 mb-3" data-testid="order-list-label">{label}</p> : null}
+        <PartsBody ol={ol} />
+      </section>
+    );
+  }
   const noList = !ol.dealer.hasAnything;
   return (
     <section className="os-sec os-ol bg-white rounded-3xl border border-zinc-200 p-6 text-sm" data-testid="order-list">

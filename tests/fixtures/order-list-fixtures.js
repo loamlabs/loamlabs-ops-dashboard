@@ -52,4 +52,30 @@ const standardSheet = () => ({ ...sheetBase('standard'), orderListStatus: 'not-a
 const errorSheet = () => ({ ...sheetBase('system'), orderListStatus: 'error', orderListNote: 'The I9 dealer list could not be read.', orderList: null });
 const notSavedSheet = () => { const s = sheetBase('system'); s.sheetVersion = 1; s.calculation = { mode: 'saved', at: '2026-11-10T12:00:00Z', text: 'as sent' }; return s; };
 
-module.exports = { CART, ADDS, MAIL, TEXT, twoWheelList, oneWheelList, prebuiltList, systemSheet, standardSheet, errorSheet, notSavedSheet };
+// Standard orders with I9 parts (Backend 1, spoke-automation branch i9-parts-list-standard): scope "parts", A none, B and C empty, D hubs and E rims filled
+const PARTS_TEXT_1485 = 'I9 PARTS TO ORDER - order #12346\n\nD. HUBS (from I9)\n   Front: Industry Nine Hydra2 Front Hub - 6-Bolt (32h / Silver / 15x110mm)\n   Rear: Industry Nine Hydra2 Rear Hub - 6-Bolt (32h / Silver / 12x148mm), driver XD\n';
+function partsList({ hubs = [], rims = [], text = PARTS_TEXT_1485, orderNumber = '12346' } = {}) {
+  return {
+    version: 1, scope: 'parts', orderNumber, snapshotDate: '2026-11-08', text, cartLink: null, cartLinkAdds: null, orderByEmailText: null,
+    sections: {
+      prebuilt: { lines: ['A. PRE-BUILT WHEELS', '   none for this order'], none: true, wheels: [] },
+      dealerSpokes: { lines: [], sides: [], noLength: [], cartLink: null },
+      orderByEmail: { lines: [], to: 'Thomas Ward', message: '', sides: [] },
+      hubs: { lines: ['D. HUBS (from I9)'], wheels: hubs.map((w) => ({ ...w })) },
+      rims: { lines: ['E. RIMS (from I9)'], wheels: rims.map((w) => ({ ...w })) },
+    },
+  };
+}
+const HUB_F = { position: 'front', text: 'Industry Nine Hydra2 Front Hub - 6-Bolt (32h / Silver / 15x110mm)', customerSupplied: false };
+const HUB_R = { position: 'rear', text: 'Industry Nine Hydra2 Rear Hub - 6-Bolt (32h / Silver / 12x148mm), driver XD', customerSupplied: false };
+// #1485-like: two I9 hubs, the customer supplies both rims (no rim lines)
+const parts1485List = () => partsList({ hubs: [HUB_F, HUB_R] });
+// one wheel with an I9 hub and a We Are One rim (I9 code); the other wheel has no I9 part
+const partsHubRimList = () => partsList({ hubs: [HUB_R], rims: [{ position: 'rear', text: 'We Are One TRIAD Carbon Rim (Enduro) - 29", 32h', customerSupplied: false, i9Code: 'TR303' }],
+  text: 'I9 PARTS TO ORDER - order #12347\n\nD. HUBS (from I9)\n   Rear: Industry Nine Hydra2 Rear Hub - 6-Bolt (32h / Silver / 12x148mm), driver XD\n\nE. RIMS (from I9)\n   Rear: We Are One TRIAD Carbon Rim (Enduro) - 29", 32h  (I9 code TR303)\n', orderNumber: '12347' });
+// an I9 aluminium rim only
+const partsRimOnlyList = () => partsList({ rims: [{ position: 'front', text: 'Industry Nine Enduro 305 Aluminum Rim - 29", 32h', customerSupplied: false, i9Code: '' }],
+  text: 'I9 PARTS TO ORDER - order #12348\n\nE. RIMS (from I9)\n   Front: Industry Nine Enduro 305 Aluminum Rim - 29", 32h\n', orderNumber: '12348' });
+const standardPartsSheet = (list = parts1485List()) => ({ ...sheetBase('standard'), orderNumber: list.orderNumber, orderName: '#' + list.orderNumber, orderListStatus: 'present', orderListNote: null, orderList: list });
+
+module.exports = { CART, ADDS, MAIL, TEXT, twoWheelList, oneWheelList, prebuiltList, systemSheet, standardSheet, errorSheet, notSavedSheet, PARTS_TEXT_1485, partsList, parts1485List, partsHubRimList, partsRimOnlyList, standardPartsSheet };
