@@ -4,7 +4,14 @@ import { Copy, ExternalLink } from 'lucide-react';
 // The I9 order list card (System orders): sections A to E exactly as Backend 1 gives them (sheet.orderList.sections, shaped by buildOrderList in lib/order-sheet-view.js).
 // Lengths are shown as given, never recalculated here. The cart link is a normal link the person clicks (new tab); nothing opens or fills it automatically.
 const lenText = (mm) => (mm === null || mm === undefined ? 'length not known' : mm + ' mm');
-const qtyText = (e) => (e.spare ? e.n + ' + ' + e.spare + ' spare = ' + e.qty : String(e.qty === null ? e.n : e.qty));
+const custText = (n) => n + (n === 1 ? ' customer spare' : ' customer spares');
+const qtyText = (e) => {
+  if (e.customerSpares) {   // spare spokes the customer ordered: counted on their own, so the sum reads right
+    const own = [e.n ? String(e.n) : null, e.spare ? e.spare + ' spare' : null].filter(Boolean);
+    return own.length ? own.join(' + ') + ' + ' + custText(e.customerSpares) + ' = ' + e.qty : custText(e.customerSpares);
+  }
+  return e.spare ? e.n + ' + ' + e.spare + ' spare = ' + e.qty : String(e.qty === null ? e.n : e.qty);
+};
 
 // A copy button that says "Copied" for two seconds; the text is copied unchanged (line breaks kept).
 export function CopyBtn({ text, label, className = '' }) {
@@ -89,6 +96,7 @@ export default function OrderListCard({ ol, label }) {
 
         <div>
           <h4 className="os-heading font-black uppercase text-xs mb-1">{ol.dealer.title}</h4>
+          {ol.customerSpares ? <p className="font-bold mb-1" data-testid="customer-spares">Includes {custText(ol.customerSpares)} (counted in the rows below and in section C): loose spokes for the customer, not for the wheel build.</p> : null}
           {noList ? <p className="text-zinc-500">No spokes on the dealer list for this order.</p> : null}
           <SpokeTable sides={ol.dealer.sides} />
           {ol.dealer.noLength.length ? <div className="os-keep mt-2 p-3 rounded-2xl border border-red-300 bg-red-50 text-red-800 font-bold">No length for: {ol.dealer.noLength.map((s) => s.positionLabel + ' ' + s.sideLabel).join(', ')}</div> : null}

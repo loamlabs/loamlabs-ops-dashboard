@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Search, Loader2, AlertTriangle, Copy, Printer, ExternalLink } from 'lucide-react';
-import { normalizeOrderNumber, messageFor, buildView, buildOrderList, sheetToText, imagePath, sideText, splitForPrint, dateEst } from '../../lib/order-sheet-view';
+import { normalizeOrderNumber, messageFor, buildView, buildOrderList, sheetToText, imagePath, sideText, splitForPrint, dateEst, guidesOf } from '../../lib/order-sheet-view';
 import OrderListCard from './OrderListCard';
+import BuildGuide from './BuildGuide';
 
 // Order sheet tab: type an order NUMBER, see the wheel pictures, the lengths, the per-spoke list and (System orders) the I9 order list. Read only.
 // Data: /api/order-sheet and /api/order-sheet-image (dashboard routes that call Backend 1 with the shared secret on the server). No customer data is shown.
@@ -14,6 +15,8 @@ export default function OrderSheet({ getAuth }) {
   const [copied, setCopied] = useState(false);
   const [listStatus, setListStatus] = useState('');   // the answer's orderListStatus
   const [fresh, setFresh] = useState(null);           // null | { loading } | { error } | { status, note, list, label }
+  const [source, setSource] = useState('');           // 'saved' | 'recalculated' as the answer says
+  const [freshGuide, setFreshGuide] = useState(null); // null | { loading } | { error } | { guides, label }
   const runRef = useRef(0);
   const urlsRef = useRef([]);
 
@@ -47,12 +50,13 @@ export default function OrderSheet({ getAuth }) {
     if (e) e.preventDefault();
     const n = normalizeOrderNumber(input);
     if (!n) { setError(messageFor(400, { error: 'BAD_ORDER_NUMBER' })); setSheet(null); return; }
-    const run = ++runRef.current; clearUrls(); setImages({}); setError(''); setSheet(null); setFresh(null); setListStatus(''); setLoading(true);
+    const run = ++runRef.current; clearUrls(); setImages({}); setError(''); setSheet(null); setFresh(null); setFreshGuide(null); setSource(''); setListStatus(''); setLoading(true);
     try {
       const res = await fetch(`/api/order-sheet?order=${n}`, { headers: authHeaders() });
       let body = null; try { body = await res.json(); } catch (err) { body = null; }
       if (runRef.current !== run) return;
       if (!res.ok || !body || !body.ok) { setError((body && body.message) || messageFor(res.status, body)); setLoading(false); return; }
+      setSource(typeof body.source === 'string' ? body.source : '');
       setSheet(body.sheet); setListStatus(typeof body.orderListStatus === 'string' ? body.orderListStatus : ''); setLoading(false);
       loadImages(n, buildView(body.sheet), run);
     } catch (err) { if (runRef.current === run) { setError(messageFor(502, { error: 'UNREACHABLE' })); setLoading(false); } }
@@ -69,6 +73,18 @@ export default function OrderSheet({ getAuth }) {
       const st = typeof body.orderListStatus === 'string' ? body.orderListStatus : (body.sheet && body.sheet.orderList ? 'present' : 'error'); const at = body.sheet && body.sheet.calculation && body.sheet.calculation.at;
       setFresh({ status: st, note: String((body.sheet && body.sheet.orderListNote) || ''), list: st === 'present' ? buildOrderList(body.sheet.orderList) : null, label: 'Recalculated on ' + (dateEst(at) || 'today') + ', may differ from what was sent' });
     } catch (err) { if (runRef.current === run) setFresh({ error: messageFor(502, { error: 'UNREACHABLE' }) }); }
+  };
+  // a System sheet SAVED before the build guide existed: ask again with fresh=1 and keep ONLY the guide, labelled as recalculated
+  const guideNotSaved = !!(sheet && sheet.kind === 'system' && source === 'saved' && !guidesOf(sheet));
+  const showFreshGuide = async () => {
+    const n = normalizeOrderNumber(input); const run = runRef.current; if (!n) return; setFreshGuide({ loading: true });
+    try {
+      const res = await fetch(`/api/order-sheet?order=${n}&fresh=1`, { headers: authHeaders() }); let body = null; try { body = await res.json(); } catch (err) { body = null; }
+      if (runRef.current !== run) return;
+      if (!res.ok || !body || !body.ok) { setFreshGuide({ error: (body && body.message) || messageFor(res.status, body) }); return; }
+      const guides = guidesOf(body.sheet); const at = body.sheet && body.sheet.calculation && body.sheet.calculation.at;
+      setFreshGuide(guides ? { guides, label: 'Recalculated on ' + (dateEst(at) || 'today') + ', may differ from what was sent' } : { error: 'No build guide is available for this order.' });
+    } catch (err) { if (runRef.current === run) setFreshGuide({ error: messageFor(502, { error: 'UNREACHABLE' }) }); }
   };
   const copy = async () => { try { await navigator.clipboard.writeText(sheetToText(sheet)); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch (e) { setError('Could not copy. Select the text and copy it by hand.'); } };
   const toneClass = view && view.header.calcTone === 'amber' ? 'bg-amber-50 border-amber-300 text-amber-900' : 'bg-zinc-100 border-zinc-300 text-zinc-800';
@@ -104,6 +120,8 @@ export default function OrderSheet({ getAuth }) {
           .os-lists { margin-top: 0.1in; }
           .os-print-only { display: block !important; }
           .os-ol table { font-size: 9pt; }
+          .os-guide { font-size: 9pt; line-height: 1.3; margin-top: 0.1in !important; padding: 0 !important; border: 0 !important; background: #fff !important; }
+          .os-guide-beside { display: block !important; float: left; width: 3.35in; margin: 0 !important; }
         }
       `}</style>
       <h1 className="text-4xl font-black tracking-tight text-zinc-900 uppercase italic mb-2 no-print">Order Sheet</h1>
@@ -156,7 +174,21 @@ export default function OrderSheet({ getAuth }) {
             </section>
           ) : null}
 
-          {view.wheels.map((w) => (
+          {guideNotSaved ? (
+            <section className="os-sec os-keep no-print rounded-3xl border border-zinc-200 bg-white p-6 text-sm" data-testid="guide-not-saved">
+              <h3 className="font-black uppercase text-sm mb-1">I9 build guide</h3>
+              <p className="font-bold">Not saved with this sheet.</p>
+              {!freshGuide ? <button type="button" onClick={showFreshGuide} className="mt-2 px-4 py-2 rounded-xl border border-zinc-300 bg-white font-bold text-xs uppercase tracking-widest">Show recalculated guide</button> : null}
+              {freshGuide && freshGuide.loading ? <p className="mt-2 text-zinc-500 flex items-center gap-2"><Loader2 size={14} className="animate-spin" />Recalculating...</p> : null}
+              {freshGuide && freshGuide.error ? <p role="alert" className="mt-2 font-bold text-red-800">{freshGuide.error}</p> : null}
+              {freshGuide && freshGuide.guides ? <p className="mt-2 text-zinc-600">Shown above each wheel's spoke list.</p> : null}
+            </section>
+          ) : null}
+
+          {view.wheels.map((w) => {
+            const fg = guideNotSaved && freshGuide && freshGuide.guides ? freshGuide.guides : null;
+            const guide = w.guide || (fg && fg.byPosition[w.position]) || null;
+            return (
             <section key={w.position} className="os-wheel os-sec bg-white rounded-3xl border border-zinc-200 p-6" data-wheel={w.position}>
               <h3 className="os-heading text-xl font-black italic uppercase mb-4">{w.title} wheel</h3>
               <div className={w.hasDetail ? 'os-top grid md:grid-cols-2 gap-6' : 'os-top'}>
@@ -178,9 +210,11 @@ export default function OrderSheet({ getAuth }) {
                       {st.url ? <img src={st.url} alt={im.caption} className="w-56 border border-zinc-200 rounded-xl" /> : <div className="w-56 h-56 border border-dashed border-zinc-300 rounded-xl flex items-center justify-center text-xs text-center p-3 text-zinc-500">{st.error ? st.error : (st.loading ? 'Loading picture...' : 'Waiting...')}</div>}
                       <figcaption className="text-xs text-zinc-500 mt-1">{im.caption}</figcaption>
                     </figure>); })}
+                  {guide && w.images.length ? <BuildGuide beside guide={guide} heading={w.guide ? view.guideHeading : fg.heading} label={w.guide ? '' : freshGuide.label} /> : null}
                 </div> : null}
               </div>
               {!w.hasDetail && !view.noStudioAll ? <p data-testid="no-studio" className="mt-4 text-sm text-zinc-500">{view.noStudioLine}</p> : null}
+              {guide ? <BuildGuide screenOnly={w.hasDetail && w.images.length > 0} guide={guide} heading={w.guide ? view.guideHeading : fg.heading} label={w.guide ? '' : freshGuide.label} /> : null}
               {w.hasDetail ? <div className="os-spoke-grid grid md:grid-cols-2 gap-6 mt-6">
                 <div>
                   <h4 className="os-heading font-black uppercase text-xs mb-2">Per-spoke list ({w.spokes.length})</h4>
@@ -191,11 +225,12 @@ export default function OrderSheet({ getAuth }) {
                       <tbody>{half.map((sp) => <tr key={sp.text + sp.side} className="border-b border-zinc-100"><td className="pr-3 font-bold">{sp.text}</td><td className="pr-3">{sp.sideLabel}{sp.high ? ' (high)' : ''}</td><td>{sp.color}</td></tr>)}</tbody></table>))}</div>
                 </div>
                 <div className="os-lists text-sm space-y-4">
-                  {w.lists.map((l) => <div key={l.side} className="os-keep"><h4 className="font-black uppercase text-xs mb-1">{l.label}</h4><p>{l.items.map((i) => `${i.text} ${i.color}`).join(', ')}</p></div>)}
+                  {w.lists.map((l) => <div key={l.side} className="os-keep"><h4 className="font-black uppercase text-xs mb-1">{l.label}{guide && guide.side === l.side ? <span data-testid="tension-side"> - tension side (set this one)</span> : null}</h4><p>{l.items.map((i) => `${i.text} ${i.color}`).join(', ')}</p></div>)}
                 </div>
               </div> : null}
             </section>
-          ))}
+            );
+          })}
 
           {view.orderListStatus === 'present' && view.orderList ? <OrderListCard ol={view.orderList} /> : null}
           {view.orderListStatus === 'error' ? <section className="os-sec os-keep rounded-3xl border border-red-300 bg-red-50 p-6 text-sm" data-testid="order-list-error"><h3 className="font-black uppercase text-sm mb-1">I9 order list</h3><p className="font-bold text-red-800">{view.orderListNote || 'The I9 order list could not be built for this order.'}</p></section> : null}
