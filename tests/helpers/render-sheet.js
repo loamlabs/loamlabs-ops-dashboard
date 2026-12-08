@@ -6,7 +6,7 @@ const { transform } = require('sucrase');
 const React = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
 
-const STATE = ['sheet', 'images', 'listStatus', 'source', 'freshGuide', 'fresh', 'input'];
+const STATE = ['sheet', 'images', 'listStatus', 'fresh', 'input'];
 const compile = (code) => transform(code, { transforms: ['jsx', 'imports'], production: true }).code;
 
 function renderSheet(rootDir, state = {}) {

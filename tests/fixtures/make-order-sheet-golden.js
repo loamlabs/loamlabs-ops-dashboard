@@ -11,9 +11,9 @@ for (const f of ['components/tabs/OrderSheet.js', 'components/tabs/OrderListCard
 }
 const { renderSheet } = require('../helpers/render-sheet');
 const F = require('./order-list-fixtures');
-const G = require('./build-guide-fixtures');
+const G = require('./two-wheel-fixtures');
 const cases = {
-  twoWheel: { sheet: G.twoWheelGuideSheet({ guide: false }), listStatus: 'present' },
+  twoWheel: { sheet: G.twoWheelSheet(), listStatus: 'present' },
   systemPlain: { sheet: F.systemSheet(), listStatus: 'present' },
   standard: { sheet: F.standardSheet(), listStatus: 'not-applicable' },
 };
