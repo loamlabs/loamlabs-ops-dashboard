@@ -109,3 +109,9 @@ The real values exist only in the NAS project (and your password manager). Never
 
 ## The Chrome helper (pages arrive by themselves)
 See docs/ALPINA_CHROME_HELPER.md (and the copy ALPINA_CHROME_HELPER_STEPS.md). status.txt also shows the helper line (last delivery, or HELPER STOPPED with the reason).
+
+## Long spoke lengths (Dec 8): two more command files
+- `long-go.txt`: Jerry's go for the long lengths (312 to 338 mm). From then on the job may open them when Hoss has at least 36 of the 340 mm Long Barrel spoke in that colour. To act at once: `read-now.txt`, then `apply-now.txt`.
+- `long-stop.txt`: the job no longer opens long lengths (it may still close them). It does not close the ones that are open.
+- `status.txt` shows "long spokes go switch: ON / OFF" and a line for the 9th page (`extralite-round-j-bend-lbnt`: new / read / TOO OLD / BAD PAGE / MISSING, with the 340 mm stock).
+- The 9th page arrives with the Chrome helper (version 1.1.0). By hand: open https://hasgllc.com/product/alpina-extralite-round-j-bend-lbnt/ while signed in, Ctrl+S, "Webpage, Complete", upload the `.html` file into `docker/alpina/data/pages` like the other 8.
