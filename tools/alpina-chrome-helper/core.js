@@ -13,6 +13,10 @@
         ['ultralite-round-j-bend', '/product/alpina-ultralite-round-j-bend/'], ['ultralite-round-straight-pull', '/product/alpina-ultralite-round-straight-pull/'],
         ['ultralite-aero-j-bend', '/product/alpina-ultralite-aero-j-bend/'], ['ultralite-aero-straight-pull', '/product/alpina-ultralite-aero-straight-pull/'],
     ].map(([key, path]) => ({ key, path, url: HOST + path }));
+    // one more address, OPTIONAL: the Extralite Round J-Bend Long Barrel page (its 340 mm stock decides our long lengths). It is loaded after the 8. A block there (403, 429, check, logged out)
+    // stops like anywhere else; any other trouble with it (page gone, no data) only leaves it out: the 8 pages are still sent.
+    const OPTIONAL_PAGES = [['extralite-round-j-bend-lbnt', '/product/alpina-extralite-round-j-bend-lbnt/']].map(([key, path]) => ({ key, path, url: HOST + path }));
+    const HARD_STOPS = ['403', '429', 'challenge', 'logged-out'];
     const MIN_WAIT_MS = 5000, MAX_WAIT_MS = 10000;     // between two pages
     const BLOCK_TEXT = /verify (that )?you are (a )?human|are you a robot|captcha|cf-challenge|just a moment\.\.\.|attention required|access denied|unusual traffic/i;
     const KEEP = ['attributes', 'availability_html', 'is_in_stock', 'max_qty', 'sku', 'variation_id'];   // nothing else leaves the browser (no prices)
@@ -60,11 +64,22 @@
             let variations; try { variations = stripVariations(r.variations); } catch (e) { return stop(deps, { kind: 'no-data', reason: 'the variation data could not be read (' + e.message + ')', url: p.url }); }
             pagesOut.push({ key: p.key, url: p.url, title: r.snap.title, variations: JSON.stringify(variations) });
         }
-        const res = await deps.post('/pages', { sentAt: deps.now(), pages: pagesOut });
+        const main = pagesOut.length; let note = null;
+        for (const p of OPTIONAL_PAGES) {
+            await deps.sleep(randomWait(deps.random));
+            let r; try { r = await deps.openAndRead(p); } catch (e) { r = { snap: null, error: String(e && e.message || e) }; }
+            if (r.error) { note = p.key + ' left out: Chrome could not load the page'; continue; }
+            const c = classify(r.snap, p.url);
+            if (!c.ok) { if (HARD_STOPS.includes(c.kind)) return stop(deps, { kind: c.kind, reason: c.reason, url: p.url, status: c.status }); note = p.key + ' left out: ' + c.reason; continue; }
+            try { pagesOut.push({ key: p.key, url: p.url, title: r.snap.title, variations: JSON.stringify(stripVariations(r.variations)) }); } catch (e) { note = p.key + ' left out: the variation data could not be read'; }
+        }
+        let delivered = pagesOut.length; let res = await deps.post('/pages', { sentAt: deps.now(), pages: pagesOut });
+        // a NAS job from before the Long Barrel page answers 400 to 9 pages: send the 8 alone, once (this asks nothing more of Hoss)
+        if (res && !res.ok && res.status === 400 && pagesOut.length > main) { note = 'the NAS job does not take the Long Barrel page yet (Restart the NAS project to update it)'; delivered = main; res = await deps.post('/pages', { sentAt: deps.now(), pages: pagesOut.slice(0, main) }); }
         if (!res || !res.ok) return { ok: false, stopped: { kind: 'delivery', reason: 'the NAS did not accept the pages (HTTP ' + (res && res.status) + (res && res.text ? ': ' + String(res.text).slice(0, 120) : '') + ')', url: null } };
-        return { ok: true, delivered: pagesOut.length };
+        return { ok: true, delivered, note };
     }
     async function stop(deps, info) { try { await deps.post('/stopped', { at: deps.now(), kind: info.kind, reason: info.reason, url: info.url || null, status: info.status || null }); } catch (e) { /* the NAS may be unreachable: the helper still stops */ } return { ok: false, stopped: info }; }
 
-    return { HOST, PAGES, MIN_WAIT_MS, MAX_WAIT_MS, BLOCK_TEXT, KEEP, classify, stripVariations, runDue, randomWait, runOnce };
+    return { HOST, PAGES, OPTIONAL_PAGES, HARD_STOPS, MIN_WAIT_MS, MAX_WAIT_MS, BLOCK_TEXT, KEEP, classify, stripVariations, runDue, randomWait, runOnce };
 });

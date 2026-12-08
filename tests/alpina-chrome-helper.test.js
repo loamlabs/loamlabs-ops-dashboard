@@ -27,6 +27,8 @@ function deps(over = {}) {
 // ---------------- core ----------------
 test('the helper only knows the 8 Alpina addresses, the same as the NAS job', () => {
     assert.equal(H.PAGES.length, 8); assert.deepEqual(H.PAGES.map((p) => p.url).sort(), Object.values(A.HOSS_PAGES).map((p) => A.HOSS_HOST + p.path).sort()); assert.deepEqual(H.PAGES.map((p) => p.key).sort(), Object.keys(A.HOSS_PAGES).sort());
+    // plus ONE optional address, loaded last: the Long Barrel page (the same one the NAS job knows)
+    assert.deepEqual(H.OPTIONAL_PAGES.map((p) => [p.key, p.url]), [[A.LONG_BARREL.key, A.HOSS_HOST + A.LONG_BARREL.path]]);
 });
 test('classify: a good page is ok; logged out, login page, challenge, 403, 429, no stock data, another address, a redirect are all stops with a plain kind', () => {
     const base = { url: 'https://hasgllc.com/product/alpina-extralite-round-j-bend/', title: 'Alpina Extralite Round J-Bend – Hoss', status: 200, hasPassword: false, hasVariations: true, bodyText: '' }; const exp = base.url;
@@ -48,9 +50,20 @@ test('interval: never more often than every 3 days (2 allowed, never below 2, ne
     assert.equal(H.runDue(t, d(1.5), 2), false); assert.equal(H.runDue(t, d(2), 2), true); assert.equal(H.runDue(t, d(1.5), 1), false); assert.equal(H.runDue(t, d(2.5), 9), false); assert.equal(H.runDue(t, d(2.5), 'x'), false);
     for (const r of [0, 0.25, 0.5, 0.999999]) { const w = H.randomWait(() => r); assert.ok(w >= 5000 && w < 10000, String(w)); }
 });
-test('a good run: the 8 pages in order, one at a time, 7 waits of 5 to 10 s, ONE delivery with all 8 pages and no price in it, no stop notice', async () => {
-    const d = deps(); const r = await H.runOnce(d); assert.deepEqual(r, { ok: true, delivered: 8 }); assert.deepEqual(d.opened, H.PAGES.map((p) => p.key)); assert.equal(d.sleeps.length, 7); assert.ok(d.sleeps.every((ms) => ms >= 5000 && ms < 10000));
-    assert.deepEqual(d.posts.map((p) => p.path), ['/pages']); const body = d.posts[0].body; assert.equal(body.pages.length, 8); assert.equal(body.sentAt, NOW_ISO); assert.ok(!JSON.stringify(body).includes('display_price')); assert.ok(body.pages.every((p) => H.PAGES.some((x) => x.url === p.url)));
+const ALL_PAGES = [...H.PAGES, ...H.OPTIONAL_PAGES];
+test('a good run: the 8 pages in order and then the Long Barrel page, one at a time, 8 waits of 5 to 10 s, ONE delivery with all 9 pages and no price in it, no stop notice', async () => {
+    const d = deps(); const r = await H.runOnce(d); assert.deepEqual(r, { ok: true, delivered: 9, note: null }); assert.deepEqual(d.opened, ALL_PAGES.map((p) => p.key)); assert.equal(d.sleeps.length, 8); assert.ok(d.sleeps.every((ms) => ms >= 5000 && ms < 10000));
+    assert.deepEqual(d.posts.map((p) => p.path), ['/pages']); const body = d.posts[0].body; assert.equal(body.pages.length, 9); assert.equal(body.sentAt, NOW_ISO); assert.ok(!JSON.stringify(body).includes('display_price')); assert.ok(body.pages.every((p) => ALL_PAGES.some((x) => x.url === p.url))); assert.equal(body.pages[8].key, A.LONG_BARREL.key);
+});
+test('the Long Barrel page is optional: gone (404), without stock data or not loading = the 8 pages are still sent with a note; a block on it (403, 429, check, logged out) stops like on any page', async () => {
+    const lbBad = (snapOver, variations = null) => { const d = deps(); d.openAndRead = async (p) => { d.opened.push(p.key); if (p.key !== A.LONG_BARREL.key) return goodSnap(p); return { snap: { url: p.url, title: 'x', status: 200, hasPassword: false, hasVariations: false, bodyText: '', ...snapOver }, variations }; }; return d; };
+    for (const over of [{ status: 404, title: 'Page not found' }, { hasVariations: false }, { url: 'https://hasgllc.com/shop/', hasVariations: true }]) { const d = lbBad(over); const r = await H.runOnce(d); assert.equal(r.ok, true); assert.equal(r.delivered, 8); assert.match(r.note, /extralite-round-j-bend-lbnt left out/); assert.deepEqual(d.posts.map((p) => p.path), ['/pages']); assert.equal(d.posts[0].body.pages.length, 8); }
+    let d = deps(); d.openAndRead = async (p) => { d.opened.push(p.key); if (p.key === A.LONG_BARREL.key) throw new Error('net::ERR_TIMED_OUT'); return goodSnap(p); }; let r = await H.runOnce(d); assert.equal(r.ok, true); assert.equal(r.delivered, 8); assert.match(r.note, /left out/);
+    for (const [over, kind] of [[{ status: 403 }, '403'], [{ status: 429 }, '429'], [{ title: 'Just a moment...' }, 'challenge'], [{ url: 'https://hasgllc.com/my-account/', hasPassword: true }, 'logged-out']]) { d = lbBad(over); r = await H.runOnce(d); assert.equal(r.ok, false); assert.equal(r.stopped.kind, kind); assert.deepEqual(d.posts.map((p) => p.path), ['/stopped']); }
+});
+test('a NAS job from before the Long Barrel page (it answers 400 to 9 pages) still gets its 8 pages: they are sent alone, once, with a note; Hoss is not asked again', async () => {
+    const d = deps(); d.post = async (pth, body) => { d.posts.push({ path: pth, body }); return body.pages.length === 8 ? { ok: true, status: 200 } : { ok: false, status: 400, text: 'all 8 pages must arrive together (got 9)' }; };
+    const r = await H.runOnce(d); assert.equal(r.ok, true); assert.equal(r.delivered, 8); assert.match(r.note, /does not take the Long Barrel page yet/); assert.deepEqual(d.posts.map((p) => p.body.pages.length), [9, 8]); assert.equal(d.opened.length, 9);
 });
 const stopCases = {
     'logged out': { snap: { url: 'https://hasgllc.com/my-account/', title: 'My account', status: 200, hasPassword: true, hasVariations: false, bodyText: 'Login' }, variations: null, kind: 'logged-out' },
@@ -86,6 +99,17 @@ test('receiver: 8 good pages are written as the 8 page files, dated NOW, with no
     const dir = path.join(ctx.dataDir, 'pages'); const files = fs.readdirSync(dir).sort(); assert.deepEqual(files, Object.keys(A.HOSS_PAGES).map((k) => k + '.html').sort());
     for (const f of files) { const txt = fs.readFileSync(path.join(dir, f), 'utf8'); assert.ok(!/price/i.test(txt), f + ' holds a price'); assert.ok(Math.abs(Date.now() - fs.statSync(path.join(dir, f)).mtimeMs) < 60000); const p = A.parseHossPage(txt); assert.equal(p.ok, true); assert.equal(A.pageSane(p).ok, true); }
     const st = R.readStatus(ctx.dataDir); assert.equal(st.state, 'ok'); assert.equal(st.lastDeliveryPages, 8); assert.match(R.describeHelper(ctx.dataDir), /helper: last delivery 0\.0 days ago, 8 pages/);
+});
+test('receiver: the Long Barrel page may come as a 9th page: it is written next to the 8 (no price in it); a bad one is left out with a note and the 8 are still written; it can never stand in for one of the 8', async () => {
+    const lb = (over = {}) => ({ key: A.LONG_BARREL.key, url: A.HOSS_HOST + A.LONG_BARREL.path, title: titleOf(A.LONG_BARREL.key), variations: JSON.stringify(listOf(A.LONG_BARREL.key)), ...over });
+    let ctx = ctxOf(tmp()); let d = delivery(); d.pages.push(lb()); let r = await call(ctx, 'POST', '/pages', d); assert.equal(r.status, 200); assert.equal(r.json.pages, 9); assert.ok(!r.json.longNote);
+    let dir = path.join(ctx.dataDir, 'pages'); assert.equal(fs.readdirSync(dir).length, 9); const txt = fs.readFileSync(path.join(dir, A.LONG_BARREL.key + '.html'), 'utf8'); assert.ok(!/price/i.test(txt)); const p = A.parseHossPage(txt); assert.equal(p.pageKey, A.LONG_BARREL.key); assert.deepEqual(A.longBarrelStock({ status: 'ok', page: p }).byColor, { Black: 500, Silver: 0 });
+    for (const bad of [lb({ variations: '{bad' }), lb({ title: 'Alpina Extralite Round J-Bend – Hoss' }), lb({ variations: JSON.stringify(listOf(A.LONG_BARREL.key).filter((v) => v.attributes.attribute_length !== '340mm')) })]) {
+        ctx = ctxOf(tmp()); d = delivery(); d.pages.push(bad); r = await call(ctx, 'POST', '/pages', d); assert.equal(r.status, 200); assert.equal(r.json.pages, 8); assert.match(r.json.longNote, /Long Barrel page not written/); dir = path.join(ctx.dataDir, 'pages'); assert.deepEqual(fs.readdirSync(dir).sort(), Object.keys(A.HOSS_PAGES).map((k) => k + '.html').sort()); assert.match(R.describeHelper(ctx.dataDir), /8 pages \(Long Barrel page not written/);
+    }
+    ctx = ctxOf(tmp()); d = delivery(); d.pages[3] = lb(); r = await call(ctx, 'POST', '/pages', d); assert.equal(r.status, 400); assert.match(r.json.error, /all 8 pages must arrive together \(got 7\)/); assert.ok(!fs.existsSync(path.join(ctx.dataDir, 'pages')) || fs.readdirSync(path.join(ctx.dataDir, 'pages')).length === 0);
+    // the LBNT title on the NORMAL page's address is refused (the two can never be mixed up)
+    ctx = ctxOf(tmp()); d = delivery(); d.pages[0].title = titleOf(A.LONG_BARREL.key); r = await call(ctx, 'POST', '/pages', d); assert.equal(r.status, 400); assert.match(r.json.error, /title does not match/);
 });
 test('receiver: a delivery with 7 pages, a wrong address, a title that does not match, bad JSON or a short list is refused as a whole and NOTHING is written', async () => {
     const check = async (body, status, re) => { const ctx = ctxOf(tmp()); const r = await call(ctx, 'POST', '/pages', body); assert.equal(r.status, status, JSON.stringify(r.json)); assert.match(r.json.error, re); const pd = path.join(ctx.dataDir, 'pages'); assert.ok(!fs.existsSync(pd) || fs.readdirSync(pd).length === 0, 'nothing may be written'); return ctx; };
@@ -126,7 +150,7 @@ test('whole chain: the helper delivers 8 pages to the receiver over HTTP; the jo
     const dataDir = tmp(); const ctx = ctxOf(dataDir); const { s, url } = await listen(ctx);
     try {
         const post = async (pth, body) => { const r = await fetch(url + pth, { method: 'POST', headers: { Authorization: 'Bearer ' + ctx.token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return { ok: r.ok, status: r.status, text: await r.text() }; };
-        const d = deps({ post }); const r = await H.runOnce(d); assert.deepEqual(r, { ok: true, delivered: 8 });
+        const d = deps({ post }); const r = await H.runOnce(d); assert.deepEqual(r, { ok: true, delivered: 9, note: null }); assert.equal(fs.readdirSync(path.join(dataDir, 'pages')).length, 9);
         const out = tmp(); const mails = []; const store = path.join(tmp(), 's.json'); fs.writeFileSync(store, fs.readFileSync(path.join(FX, 'store.json')));
         const run = await C.main(['--pages', path.join(dataDir, 'pages'), '--scheduled', '--store', store, '--out', out], { say: () => {}, env: { SHOPIFY_SHOP_NAME: 'x', ALPINA_SOURCE: 'pages' }, envFile: path.join(out, 'n'), mail: async (m) => mails.push(m) });
         assert.equal(run.result.totals.variantsMatched, 8904); const expected = A.plan({ pages: Object.fromEntries(H.PAGES.map((p) => [p.key, A.parseHossPage(fs.readFileSync(path.join(FX, p.key + '.html'), 'utf8'))])), store: JSON.parse(fs.readFileSync(path.join(FX, 'store.json'), 'utf8')) }); assert.equal(run.result.totals.close, expected.totals.close);
@@ -141,5 +165,5 @@ test('the extension files are what the rules say: no login code, no cookies, no 
     assert.ok(!/chrome\.cookies|document\.cookie|userAgent|user-agent|User-Agent|\.submit\(|type=["']?password.*value|setRequestHeader|webRequest|declarativeNetRequest/i.test(code.replace(/input\[type=password\]/g, '')), 'no cookies, no faked headers, no form submission');
     assert.ok(!/\.value\s*=|\.click\(\)|dispatchEvent|requestSubmit/.test(code), 'it never types into or clicks anything on the page');
     assert.ok(!man.permissions.includes('cookies') && !man.permissions.includes('webRequest')); assert.deepEqual(man.host_permissions.filter((h) => /hasgllc/.test(h)), ['https://hasgllc.com/*']);
-    assert.deepEqual([...new Set((core.match(/\/product\/[a-z-]+\//g) || []))].sort(), H.PAGES.map((p) => p.path).sort()); assert.ok(!/headless|puppeteer|playwright|stealth/i.test(code));
+    assert.deepEqual([...new Set((core.match(/\/product\/[a-z-]+\//g) || []))].sort(), [...H.PAGES, ...H.OPTIONAL_PAGES].map((p) => p.path).sort()); assert.ok(!/headless|puppeteer|playwright|stealth/i.test(code));
 });

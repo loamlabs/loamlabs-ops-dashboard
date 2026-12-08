@@ -34,3 +34,8 @@ It does not touch passwords or cookies, does not use a different browser, does n
 - It only asks for the 8 addresses in its list (the same as the NAS job). It does not read Hoss's robots.txt itself; the product pages are public product pages that your own signed-in Chrome opens, one request each.
 - The receiver needs the token for every request, accepts only the 8 Hoss addresses, only 8 pages together (all checked before anything is written), at most 3 MB, and removes any price field it might still receive.
 - Files: `tools/alpina-chrome-helper/` (the extension: `manifest.json`, `background.js`, `core.js`, `options.html`, `options.js`), `lib/alpina-hoss-receiver.js` (the NAS side), `docker/alpina/entrypoint.sh` (starts and watches the receiver).
+
+## Version 1.1.0 (Dec 8): one more page, the Long Barrel
+- After the 8 pages the helper also opens https://hasgllc.com/product/alpina-extralite-round-j-bend-lbnt/ (one more background tab, same 5 to 10 second wait) and sends it with the others ("9 pages sent to the NAS"). Its 340 mm stock decides our long spoke lengths.
+- If that page is gone or has no stock data, the 8 pages are still sent and the result line says the Long Barrel page was left out. A login page, a check, a 403 or a 429 on it stops the helper like on any other page.
+- **Update:** Restart the NAS project first (so the job accepts 9 pages), then copy `tools\alpina-chrome-helper` over `C:\AlpinaHelper` again and click the reload arrow on the helper's card in `chrome://extensions`. Address and token stay. If the helper is updated before the NAS, it still delivers the 8 pages and says so.

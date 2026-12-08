@@ -47,3 +47,21 @@ Hoss's login has a Cloudflare human check, and a program must not get around it,
 
 ## Chrome helper (Nov 22 night)
 To avoid saving the 8 pages by hand, a small Chrome extension in Jerry's own signed-in Chrome (tools/alpina-chrome-helper) loads the 8 product pages every 2 to 3 days and sends the stock numbers (prices removed) to a receiver inside the NAS container (lib/alpina-hoss-receiver.js, port 8765 inside, published on the NAS as 18765, token), which writes the same page files the saved-pages mode reads. It never logs in, never touches cookies or passwords, and stops at any login page, check, 403 or 429 (one alert email, stays stopped until Jerry resumes). Install steps: docs/ALPINA_CHROME_HELPER.md.
+
+## Long lengths from the 340 mm Long Barrel (Dec 8)
+The builder product `alpina-extralight-round-j-bend` also has 28 long variants (312 to 338 mm, Black and Silver) for 32" wheels. Hoss cuts them to order from one spoke, the 340 mm Long Barrel, which is a separate Hoss page: https://hasgllc.com/product/alpina-extralite-round-j-bend-lbnt/ (title "Alpina Extralite Round J-Bend LBNT"). The job reads it as a **9th, optional page** in the same pages folder (found by its title, same 4-day age rule). The Chrome helper (version 1.1.0) loads it after the 8 pages.
+
+| Case | What the job does to the 14 long variants of that colour |
+|---|---|
+| Hoss 340 mm stock of the colour **below the number** | closes the open ones (always allowed, switch on or off) |
+| Stock is enough, **go switch OFF** (the default) | nothing: closed ones stay closed (the report says "waiting for the go switch") |
+| Stock is enough, **go switch ON** | opens the closed ones |
+| The page is **missing, older than 4 days, or unreadable**, or that colour's 340 mm row cannot be read | nothing at all (never opened, never closed) |
+
+- **The number is 36** (`ALPINA_LONG_MIN_STOCK` or `--long-min-stock`): one spoke is cut from one barrel spoke, so a colour is orderable only when Hoss has a full wheel's worth, and 36 is the largest wheel the builder can build with them (the 32" Velocity Blunt 35 is offered in 36h and the builder's open hubs stop at 36h; its 40h rim has no open hub).
+- **The go switch** is the file `data/LONG_SPOKES_GO` on the NAS, made by the command file `long-go.txt` and removed by `long-stop.txt` (the job then passes `--long-go`; `ALPINA_LONG_OPEN=1` does the same). It is off until Jerry says go. `status.txt` shows it. Switching it off does not close variants that are open.
+- **The 9th page never stops or delays the 8 pages.** The scheduled gates look at the 8 pages only.
+- **A Long Barrel page can never be taken for the normal page:** a title with "LBNT" or "Long Barrel" is only ever the 9th page (Extralite Round J-Bend) or ignored (the other Long Barrel pages).
+- **Guards:** the "would close the whole product", "under 3% orderable" and "30 points drop" checks now count **matched variants only** (a variant with no Hoss row, or a long variant, is not part of the share), so 28 open long variants cannot hide a bad parse of the product's own page. The change limit is unchanged and long changes count toward it. A product that is held still lets its long variants close.
+- Only `inventoryPolicy` is written, as before. Cost, price and stock quantity of the long variants are never sent.
+- Tests: `node --test tests/alpina-long-barrel.test.js` (also part of the NAS self-test).

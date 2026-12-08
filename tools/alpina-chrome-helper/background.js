@@ -53,7 +53,7 @@ async function run(manual) {
     try {
         await setS({ lastRunAt: now });   // counts as a run even if it stops: nothing is retried
         const out = await C.runOnce({ openAndRead, post: makePost(s), sleep, now: () => new Date().toISOString(), random: Math.random });
-        if (out.ok) { await setS({ last: { at: new Date().toISOString(), ok: true, text: out.delivered + ' pages sent to the NAS' } }); badge('OK', '#2a7'); return { ok: true, text: out.delivered + ' pages sent to the NAS' }; }
+        if (out.ok) { const text = out.delivered + ' pages sent to the NAS' + (out.note ? ' (' + out.note + ')' : ''); await setS({ last: { at: new Date().toISOString(), ok: true, text } }); badge('OK', '#2a7'); return { ok: true, text }; }
         await setS({ stopped: { at: new Date().toISOString(), kind: out.stopped.kind, reason: out.stopped.reason }, last: { at: new Date().toISOString(), ok: false, text: 'STOPPED: ' + out.stopped.reason } }); badge('STOP', '#c33');
         return { ok: false, text: 'STOPPED: ' + out.stopped.reason };
     } finally { clearInterval(keep); running = false; }
