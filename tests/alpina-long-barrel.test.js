@@ -83,12 +83,12 @@ test('stock BELOW the number: open long variants close, with the go switch off a
     r = A.plan({ pages: pagesAll(), store: storeLong('DENY'), cfg: { ...BIG, longOpen: true }, longBarrel: lb(0, 10) }); assert.equal(longFlips(r).length, 0);
 });
 test('stock ENOUGH, go switch OFF: closed long variants stay CLOSED (reported as waiting for the switch); nothing opens, whatever Hoss has', () => {
-    const r = A.plan({ pages: pagesAll(), store: storeLong('DENY'), cfg: BIG, longBarrel: lb(672, 5000) });
+    const r = A.plan({ pages: pagesAll(), store: storeLong('DENY'), cfg: BIG, longBarrel: lb(600, 5000) });
     assert.equal(longFlips(r).length, 0); assert.equal(r.flips.filter((f) => f.to === 'CONTINUE').length, 0); assert.equal(r.long.waiting, 28); assert.equal(r.long.goSwitch, false); assert.equal(r.long.openAfter, 0); assert.equal(r.totals.longOpen, 0);
 });
 test('stock ENOUGH, go switch ON: the closed long variants of that colour open, all 14 lengths 312 to 338', () => {
-    const r = A.plan({ pages: pagesAll(), store: storeLong('DENY'), cfg: { ...BIG, longOpen: true }, longBarrel: lb(672, 36) });
-    assert.deepEqual(ids(r, 'CONTINUE', 'Black'), LONG_LENGTHS); assert.deepEqual(ids(r, 'CONTINUE', 'Silver'), LONG_LENGTHS); assert.equal(r.totals.longOpen, 28); assert.match(longFlips(r)[0].why, /Hoss 340 mm Long Barrel Black 672 >= 36/); assert.ok(longFlips(r).every((f) => f.from === 'DENY' && f.kind === 'builder' && f.bundle === null));
+    const r = A.plan({ pages: pagesAll(), store: storeLong('DENY'), cfg: { ...BIG, longOpen: true }, longBarrel: lb(600, 36) });
+    assert.deepEqual(ids(r, 'CONTINUE', 'Black'), LONG_LENGTHS); assert.deepEqual(ids(r, 'CONTINUE', 'Silver'), LONG_LENGTHS); assert.equal(r.totals.longOpen, 28); assert.match(longFlips(r)[0].why, /Hoss 340 mm Long Barrel Black 600 >= 36/); assert.ok(longFlips(r).every((f) => f.from === 'DENY' && f.kind === 'builder' && f.bundle === null));
 });
 test('one colour OUT but not the other (the fixture: Black 500, Silver 0): closed + switch on = only Black opens; open = only Silver closes; switch off = Black stays closed', () => {
     const page = { status: 'ok', page: A.parseHossPage(html(LB.key)) };
@@ -102,7 +102,7 @@ test('only the 28 are long: 340 mm, an odd length, 310 mm, or a long length on a
     const s = storeLong('DENY'); const b = s.find((x) => x.handle === LB.builder); b.variants.push({ id: 'X340', policy: 'DENY', opts: { Color: 'Black', Length: '340mm' } }, { id: 'X313', policy: 'DENY', opts: { Color: 'Black', Length: '313mm' } });
     s.find((x) => x.handle === 'alpina-ultralight-round-j-bend').variants.push({ id: 'U312', policy: 'DENY', opts: { Color: 'Black', Length: '312mm' } });
     s.find((x) => x.handle === 'alpina-extralite-round-j-bend-spokes').variants.push({ id: 'R312', policy: 'DENY', opts: { Color: 'Black', Length: '312mm', 'Spoke Count': '14 Spokes' } });
-    const r = A.plan({ pages: pagesAll(), store: s, cfg: { ...BIG, longOpen: true }, longBarrel: lb(672, 672) });
+    const r = A.plan({ pages: pagesAll(), store: s, cfg: { ...BIG, longOpen: true }, longBarrel: lb(600, 600) });
     assert.equal(longFlips(r).length, 28); for (const id of ['X340', 'X313', 'U312', 'R312']) assert.ok(!r.flips.some((f) => f.id === id), id); assert.equal(r.long.variants, 28);
     assert.equal(r.unmatched[LB.builder].length, 2); assert.equal(r.unmatched['alpina-ultralight-round-j-bend'].length, 1); assert.equal(r.unmatched['alpina-extralite-round-j-bend-spokes'].length, 1);
     assert.equal(A.isLongVariant({ lengthMm: 312, placeholder: false }, LB.builder, 'builder'), true); assert.equal(A.isLongVariant({ lengthMm: 310 }, LB.builder, 'builder'), false); assert.equal(A.isLongVariant({ lengthMm: 338 }, LB.builder, 'retail'), false);
@@ -112,7 +112,7 @@ test('only the 28 are long: 340 mm, an odd length, 310 mm, or a long length on a
 const zeroPage = (pages, k) => ({ ...pages[k], rows: pages[k].rows.map((r) => ({ ...r, stockQty: 0, kind: 'out-of-stock' })) });
 test('guard "would close the whole product" still triggers with 28 OPEN long variants on the product (they do not count as orderable in the share)', () => {
     const pages = pagesAll(); const p2 = { ...pages, 'extralite-round-j-bend': zeroPage(pages, 'extralite-round-j-bend') };
-    for (const longBarrel of [null, lb(672, 672)]) {
+    for (const longBarrel of [null, lb(600, 600)]) {
         const r = A.plan({ pages: p2, store: storeLong('CONTINUE'), cfg: BIG, longBarrel }); const st = r.perProduct[LB.builder];
         assert.match(st.held, /would close the whole product/); assert.equal(st.orderableAfter, 28); assert.equal(st.mAfter, 0); assert.equal(st.shareAfter, 0);
         assert.equal(r.flips.filter((f) => f.handle === LB.builder && !f.long).length, 0); assert.ok(r.held.some((h) => h.handle === LB.builder));
@@ -120,11 +120,11 @@ test('guard "would close the whole product" still triggers with 28 OPEN long var
 });
 test('guard "under 3 percent orderable" still triggers with 28 open long variants; without the fix the 28 would have hidden it', () => {
     const pages = pagesAll(); const z = zeroPage(pages, 'extralite-round-j-bend'); z.rows[z.rows.findIndex((r) => r.lengthMm === 280 && r.color === 'Black')].stockQty = 500;   // one length left: 1 of 52 = 1.9%
-    const r = A.plan({ pages: { ...pages, 'extralite-round-j-bend': z }, store: storeLong('CONTINUE'), cfg: BIG, longBarrel: lb(672, 672) }); const st = r.perProduct[LB.builder];
+    const r = A.plan({ pages: { ...pages, 'extralite-round-j-bend': z }, store: storeLong('CONTINUE'), cfg: BIG, longBarrel: lb(600, 600) }); const st = r.perProduct[LB.builder];
     assert.equal(st.mAfter, 1); assert.match(st.held, /only 1\.9% would stay orderable: looks like a bad parse/); assert.equal(st.orderableAfter / st.variants > 0.03, true);   // the old sum (29 of 80) would have passed
 });
 test('the 30 percent drop guard and the change cap are kept: the drop is measured on matched variants; long changes count toward the cap; a held product still lets its long variants close', () => {
-    const pages = pagesAll(); const base = A.plan({ pages, store: storeLong('CONTINUE'), cfg: BIG, longBarrel: lb(672, 672) }); const share = base.perProduct[LB.builder].shareAfter;
+    const pages = pagesAll(); const base = A.plan({ pages, store: storeLong('CONTINUE'), cfg: BIG, longBarrel: lb(600, 600) }); const share = base.perProduct[LB.builder].shareAfter;
     assert.equal(share, A.plan({ pages, store: store0(), cfg: BIG }).perProduct[LB.builder].shareAfter);   // the share of the product is the same with or without the long variants
     const r = A.plan({ pages, store: storeLong('CONTINUE'), cfg: BIG, state: { lastShare: { [LB.builder]: Math.min(1, share + 0.35) } }, longBarrel: lb(0, 0) }); const st = r.perProduct[LB.builder];
     assert.match(st.held, /orderable share would fall from/); assert.equal(r.flips.filter((f) => f.handle === LB.builder && !f.long).length, 0); assert.equal(longFlips(r).length, 28);   // the product's own closes are held; the long ones (another page) still close
@@ -136,7 +136,7 @@ test('the 30 percent drop guard and the change cap are kept: the drop is measure
 // ---------------- side effects ----------------
 test('nothing else moves: with the 28 long variants and the Long Barrel page, every other variant of all 15 products gets exactly the same plan as before (retail bundles, the other 7 builder products, the share state)', () => {
     const pages = pagesAll(); const before = A.plan({ pages, store: store0(), cfg: BIG });
-    for (const [policy, longBarrel, longOpen] of [['DENY', null, false], ['DENY', lb(672, 0), false], ['DENY', lb(672, 0), true], ['CONTINUE', lb(0, 0), false]]) {
+    for (const [policy, longBarrel, longOpen] of [['DENY', null, false], ['DENY', lb(600, 0), false], ['DENY', lb(600, 0), true], ['CONTINUE', lb(0, 0), false]]) {
         const after = A.plan({ pages, store: storeLong(policy), cfg: { ...BIG, longOpen }, longBarrel });
         assert.deepEqual(after.flips.filter((f) => !f.long), before.flips); assert.deepEqual(after.held, before.held); assert.equal(after.totals.variantsMatched, before.totals.variantsMatched); assert.equal(after.cap, before.cap);
         assert.deepEqual(A.shareState(after.perProduct), A.shareState(before.perProduct)); assert.deepEqual(after.unmatched, before.unmatched); assert.deepEqual(after.hossOnly, before.hossOnly);
