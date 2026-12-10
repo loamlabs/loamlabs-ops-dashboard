@@ -5,7 +5,7 @@ import { mergeBtiNumber } from '../../lib/bti-number';
 import { isLiveVariant, breakerTripped } from '../../lib/breaker';
 import { groupOosReminders, reminderDue, oosLine, oosSubject, oosHeader } from '../../lib/oos-summary';
 import { SURCHARGE_URL, findSurchargeCents } from '../../lib/ethirteen-surcharge';
-import { pickRearVariant } from '../../lib/ethirteen-wheel';
+import { pickRearVariant, notListedWinner } from '../../lib/ethirteen-wheel';
 import { familyConflict } from '../../lib/ethirteen-rim';
 import { valveMatches } from '../../lib/ethirteen-valve';
 import { decideOwner, isOneOwnerVendor } from '../../lib/ownership';
@@ -256,6 +256,7 @@ export default async function handler(req, res) {
     const rulesPerUrl = {};
     rules.forEach((r) => { if (r.vendor_url && !(Array.isArray(r.tags) && r.tags.includes('watcher-ignore'))) { const u = r.vendor_url.endsWith('.js') ? r.vendor_url : `${r.vendor_url}.js`; rulesPerUrl[u] = (rulesPerUrl[u] || 0) + 1; } });
     const surchargeProblems = new Map();   // e*thirteen surcharge page problems, reported once per run instead of once per wheel set
+    const notListedOpen = new Map();       // e*thirteen wheel sets whose size / hub spacing left the vendor page while still orderable here: product -> count
 
     for (const rule of rules) {
       try {
@@ -474,22 +475,32 @@ export default async function handler(req, res) {
                 let finalAvail = true;
                 let usedRear = null;
                 let kitIncludedInRear = false;   // complete-wheel listing: the freehub is already in the rear wheel price
+                let rearGone = null;             // set when e*thirteen no longer lists this size / hub spacing (treated as sold out)
 
                 if (!isRearNone) {
                   // Rear wheel: see lib/ethirteen-wheel.js. The current e*thirteen listing is a COMPLETE wheel (freehub already in the price),
                   // so exactly the rule's freehub variant is taken and no separate kit price is added. If the rear wheel cannot be found
                   // the rule is skipped; it is never priced as $0.
                   const rear = pickRearVariant(vData.variants, { size: sizeMatch ? sizeMatch[1] : null, axle: axleMatch ? axleMatch[1] : null, superboost: isSuperboost, driver: driverValue });
-                  if (!rear.ok) {
+                  // The page is fine but this size / hub spacing is gone from it: sold out at the last price read (lib/ethirteen-wheel.js).
+                  if (!rear.ok && rear.notListed) rearGone = notListedWinner(rule.last_price);
+                  if (!rear.ok && !rearGone) {
                       const rearErr = new Error(`Wheel price not read: ${rear.reason}`);
                       rearErr.surchargeProblem = true;
                       throw rearErr;
                   }
-                  usedRear = rear.variant;
-                  kitIncludedInRear = rear.kitIncluded;
-                  finalPrice += rear.price;
-                  finalAvail = finalAvail && usedRear.available;
+                  if (!rearGone) {
+                    usedRear = rear.variant;
+                    kitIncludedInRear = rear.kitIncluded;
+                    finalPrice += rear.price;
+                    finalAvail = finalAvail && usedRear.available;
+                  }
                 }
+
+                if (rearGone) {
+                    winner = rearGone;   // no front wheel or freehub price is read: the price is not touched for this rule
+                    vStatus = 'e*thirteen no longer lists this size / hub spacing (treated as sold out)';
+                } else {
 
                     const hasFront = frontWheelValue && frontWheelValue !== 'no front wheel' && frontWheelValue !== 'none';
                     if (hasFront) {
@@ -557,6 +568,7 @@ export default async function handler(req, res) {
                       available: finalAvail, 
                       public_title: `${usedRear ? usedRear.public_title : 'No Rear'} + ${hasFront ? 'Front' : 'No Front'} + Driver Surcharge`
                     };
+                }
                 }
         } else {
           let candidates = isP321 ? matchColourHoles(vData.variants, parsedOptions) : isPW ? matchPhilWood(vData.variants, parsedOptions) : vData.variants.filter(v => {
@@ -813,7 +825,7 @@ const currentBtiFlag = variant.btiMonitor ? (variant.btiMonitor.value === 'true'
           const myPrice = parseFloat(variant.price).toFixed(2);
           const myCompare = variant.compareAtPrice ? parseFloat(variant.compareAtPrice).toFixed(2) : null;
           const isDiff = Number(goalPrice) !== Number(myPrice);
-          const ignorePriceUpdate = String(rule.shopify_product_id) === '10180231921971' || String(rule.shopify_product_id) === '10191716548915' || rule.tags?.includes('spokes') || rule.title.toLowerCase().includes('nipples') || isStockOnly(rule);   // tag 'stock-only': the Watcher never touches this rule's price
+          const ignorePriceUpdate = String(rule.shopify_product_id) === '10180231921971' || String(rule.shopify_product_id) === '10191716548915' || rule.tags?.includes('spokes') || rule.title.toLowerCase().includes('nipples') || isStockOnly(rule) || winner.notListed === true;   // tag 'stock-only': the Watcher never touches this rule's price
           const needsPriceUpdate = !ignorePriceUpdate && (isDiff || (myCompare && Number(myCompare) < Number(goalPrice))) && (winner.available || currentBtiFlag !== true || ownership.managed);
 
           let needsStockUpdate = false;
@@ -964,6 +976,10 @@ const currentBtiFlag = variant.btiMonitor ? (variant.btiMonitor.value === 'true'
           }
 
           let newLog = `Synced (${winner.available ? 'In Stock' : 'OOS'}). Link: https://loamlabsusa.com/products/${productHandle}`;
+          if (winner.notListed) {
+            newLog = `Synced (OOS: e*thirteen no longer lists this size / hub spacing). Link: https://loamlabsusa.com/products/${productHandle}`;
+            if (effectivePolicy === 'CONTINUE') { const pn = productOfTitle(rule.title); notListedOpen.set(pn, (notListedOpen.get(pn) || 0) + 1); }
+          }
           if (!winner.available && currentEffectiveBtiFlag === true) newLog = `Vendor OOS (Matched: "${winner.public_title}"). Deferring INVENTORY to BTI. Link: https://loamlabsusa.com/products/${productHandle}`;
 
           // --- DIFFERENTIAL UPDATE: Only write to DB if something actually changed ---
@@ -1125,6 +1141,11 @@ const currentBtiFlag = variant.btiMonitor ? (variant.btiMonitor.value === 'true'
     // e*thirteen surcharge problems: one line per distinct problem, not one per wheel set
     for (const [msg, count] of surchargeProblems.entries()) {
       attention.push({ title: 'e*thirteen wheel sets: price not read', reason: `${msg}. ${count} wheel set${count === 1 ? '' : 's'} skipped this run (their price and stock were left unchanged).` });
+    }
+
+    // e*thirteen wheel sets that left the vendor page but are still orderable here: one line per product (silent once they are closed)
+    for (const [pn, count] of notListedOpen.entries()) {
+      attention.push({ title: 'e*thirteen no longer lists these wheel sets', reason: `${pn}: ${count} wheel set${count === 1 ? '' : 's'} still orderable here, but the size / hub spacing is gone from the vendor page. Treated as sold out (closed on the second run unless something holds it); prices left as they are.` });
     }
 
     // vendor pages that could not be read: one line per page, with the number of rules that were not checked
