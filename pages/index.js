@@ -14,6 +14,7 @@ import Insights from '../components/tabs/Insights';
 import AdminModule from '../components/tabs/AdminModule';
 import ShopHealth from '../components/tabs/ShopHealth';
 import OrderSheet from '../components/tabs/OrderSheet';
+import CurrencyPricing from '../components/tabs/CurrencyPricing';
 
 const COMPONENT_SUGGESTIONS = {};
 
@@ -2635,6 +2636,7 @@ return { isValid: missing.length === 0, missingFields: missing };
         <nav className="space-y-1 flex-grow">
           <SidebarLink icon={<Package size={18}/>} label="Vendor Watcher" active={activeTab === 'vendors'} onClick={() => setActiveTab('vendors')} />
           <SidebarLink icon={<RefreshCcw size={18}/>} label="BTI Sync" active={activeTab === 'bti_sync'} onClick={() => setActiveTab('bti_sync')} />
+          <SidebarLink icon={<DollarSign size={18}/>} label="Currency Pricing" active={activeTab === 'currency_pricing'} onClick={() => setActiveTab('currency_pricing')} />
           <SidebarLink 
             icon={<Beaker size={18}/>} 
             label="Product Lab" 
@@ -2718,6 +2720,8 @@ return { isValid: missing.length === 0, missingFields: missing };
           <AdminModule {...{ setAdminTab, adminTab, metafieldRegistry, setMetafieldRegistry, removeMetafield, addNewMetafield, visibleVendorNames, vendorLogos, ImageIcon, handleLogoUpdate, savingLogo }} />
         ) : activeTab === 'audit' ? (
           <ShopHealth {...{ HealthCard, rules }} />
+        ) : activeTab === 'currency_pricing' ? (
+          <CurrencyPricing getAuth={() => password || localStorage.getItem('loam_ops_auth')} />
         ) : activeTab === 'order_sheet' ? (
           <OrderSheet getAuth={() => password || localStorage.getItem('loam_ops_auth')} />
         ) : activeTab === 'component_library' ? (
