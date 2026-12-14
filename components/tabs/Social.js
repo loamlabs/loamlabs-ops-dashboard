@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, Plus, X, Trash2, RefreshCcw, AlertTriangle }
 import { TYPES, LIMITS, analyzeCaption, scheduleProblems, mediaReady, changeKey, easternParts, easternToIso, easternLabel } from '../../lib/social';
 import { withTone, editKey } from '../../lib/social-edit';
 import SocialPhotoEditor, { saveEditedUpload, nasEditPatch } from './SocialPhotoEditor';
+import SocialLeaveDialog from './SocialLeaveDialog';
 
 // Social tab: a calendar of scheduled posts (Instagram first). Stage 1: the publisher is a MOCK, nothing is sent to Instagram.
 const btn = 'px-4 py-2 rounded-xl font-black uppercase italic text-[10px] border transition-all disabled:opacity-40';
@@ -19,31 +20,6 @@ const time12 = (iso) => { const l = easternLabel(iso); return l ? l.split(', ').
 const dayTitle = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d, 12)).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }); };
 const blank = (date) => ({ id: null, status: 'draft', platform: 'instagram', date, time: '18:30', data: { type: 'photo', caption: '', firstComment: '', alsoFacebook: false, media: [] }, result: null });
 
-// asked when the post window is closed with changes that are not saved
-function LeaveDialog({ busy, onKeep, onSave, onLeave }) {
-  const box = useRef(null), keep = useRef(null);
-  useEffect(() => { const back = document.activeElement; keep.current.focus(); return () => { if (back && back.isConnected && back.focus) back.focus(); }; }, []);
-  const tab = (ev) => {   // Tab stays on the three buttons
-    if (ev.key !== 'Tab') return;
-    const all = [...box.current.querySelectorAll('button:not(:disabled)')], i = all.indexOf(document.activeElement);
-    ev.preventDefault(); all[i < 0 ? 0 : (i + (ev.shiftKey ? all.length - 1 : 1)) % all.length].focus();
-  };
-  const b = `${btn} focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2`;
-  return (
-    <div className="fixed inset-0 bg-black/60 z-[70] flex items-center justify-center p-4" tabIndex={-1} onKeyDown={tab} data-leave-dialog="1">
-      <div ref={box} role="alertdialog" aria-modal="true" aria-labelledby="leave-title" className="bg-white rounded-2xl w-full max-w-lg p-6">
-        <div id="leave-title" className="font-black text-base text-zinc-900">You have changes that are not saved.</div>
-        {(busy === 'upload' || busy === 'editall') && <div className="mt-2 text-xs font-bold text-amber-700">{busy === 'upload' ? 'A file is still uploading.' : 'The look is still being applied to the photos.'}</div>}
-        <div className="mt-5 flex flex-col sm:flex-row sm:justify-end gap-2">
-          <button ref={keep} onClick={onKeep} className={`${b} bg-black text-white border-black`}>Keep editing</button>
-          <button onClick={onSave} disabled={!!busy} className={`${b} bg-white text-zinc-700 border-zinc-300`}>Save as draft</button>
-          <button onClick={onLeave} className={`${b} bg-white text-red-600 border-red-300`}>Leave without saving</button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export default function Social({ getAuth }) {
   const today = easternParts(new Date()).date;
   const [view, setView] = useState('month');
@@ -57,7 +33,7 @@ export default function Social({ getAuth }) {
   const [photoEdit, setPhotoEdit] = useState(null);         // the id of the photo open in the photo editor
   const [asking, setAsking] = useState(false);              // the "changes are not saved" popup
   const fileInput = useRef(null);
-  const session = useRef({ start: '', uploads: [], closed: true });   // the open post window: how it looked when opened, and what it uploaded
+  const session = useRef({ start: '', uploads: [], closed: true, kept: '' });   // the open post window: how it looked when opened, and what it uploaded
   const pressedOutside = useRef(false);
 
   const range = useMemo(() => {
@@ -95,14 +71,18 @@ export default function Social({ getAuth }) {
   const byDay = useMemo(() => { const m = {}; posts.forEach((p) => { if (!p.scheduled_at) return; const d = easternParts(new Date(p.scheduled_at)).date; (m[d] = m[d] || []).push(p); }); Object.values(m).forEach((l) => l.sort((x, y) => (x.scheduled_at < y.scheduled_at ? -1 : 1))); return m; }, [posts]);
   const unscheduled = posts.filter((p) => !p.scheduled_at);
 
-  const openWindow = (post) => { session.current = { start: changeKey(post), uploads: [], closed: false }; setEdit(post); setPicker(null); setPhotoEdit(null); setAsking(false); setNote(null); };
+  const openWindow = (post) => { session.current = { start: changeKey(post), uploads: [], closed: false, kept: '' }; setEdit(post); setPicker(null); setPhotoEdit(null); setAsking(false); setNote(null); };
   const openPost = (p) => { const e = p.scheduled_at ? easternParts(new Date(p.scheduled_at)) : null; openWindow({ id: p.id, status: p.status, platform: p.platform, date: e ? e.date : today, time: e ? e.time : '18:30', data: JSON.parse(JSON.stringify({ firstComment: '', alsoFacebook: false, media: [], caption: '', ...p.data })), result: p.result }); };
-  // removes files a window uploaded and that no saved post uses (the server checks that; a NAS file is never touched)
-  const discard = useCallback((s) => { if (s.uploads.length) api({ action: 'discard_uploads', urls: s.uploads }).catch(() => {}); }, [api]);
-  const closeWindow = (saved) => {
+  // once a window is closed: removes what it uploaded and no saved post uses (also a picture added and then removed, or replaced
+  // by a newer edit). `s.kept` is the post as saved, if it was; the server checks every other post too. A NAS file is never touched.
+  const discard = useCallback((s) => {
+    const unused = s.uploads.filter((u) => !s.kept.includes(u));
+    if (unused.length) api({ action: 'discard_uploads', urls: unused }).catch(() => {});
+  }, [api]);
+  const closeWindow = (savedPost) => {
     const s = session.current;
-    s.closed = true; s.saved = !!saved;
-    if (!saved) discard(s);
+    s.closed = true; s.kept = savedPost ? JSON.stringify(savedPost.data) : '';
+    discard(s);
     setEdit(null); setPicker(null); setPhotoEdit(null); setAsking(false);
   };
   // the same as `api`, and remembers what this window uploaded
@@ -117,7 +97,7 @@ export default function Social({ getAuth }) {
   const save = async (intent) => {
     const scheduled_at = easternToIso(edit.date, edit.time);
     const d = await act('save', { action: 'save', id: edit.id, intent, post: { platform: edit.platform, scheduled_at, data: edit.data } }, intent === 'schedule' ? `Scheduled for ${easternLabel(scheduled_at)} Eastern.` : 'Saved as a draft. It will not go out.');
-    if (d) closeWindow(true);
+    if (d) closeWindow(d.post);
   };
 
   const addFiles = async (files) => {
@@ -138,7 +118,7 @@ export default function Social({ getAuth }) {
       } catch (e) { setNote({ kind: 'bad', text: `"${file.name}" could not be uploaded: ${e.message}` }); }
       finally { setBusy(''); }
     }
-    if (s.closed && !s.saved) discard(s);   // an upload that finished after the window was closed
+    if (s.closed) discard(s);   // an upload that finished after the window was closed
   };
   // the photo editor is done: `patch` goes on the edited photo; `tone` (when "apply to all photos" was ticked) goes on every other photo of the post, each keeping its own crop
   const photoEdited = async (id, patch, tone) => {
@@ -157,7 +137,7 @@ export default function Social({ getAuth }) {
         put(m.id, m.source === 'nas' ? nasEditPatch(m, next, type) : await saveEditedUpload({ media: m, edit: next, postType: type, api: windowApi }));
       }
       if (!s.closed) setNote({ kind: 'ok', text: `The look was applied to all ${others.length + 1} photos. Each photo kept its own crop. Save the post to keep it.` });
-    } finally { setBusy(''); if (s.closed && !s.saved) discard(s); }
+    } finally { setBusy(''); if (s.closed) discard(s); }
   };
   const moveMedia = (i, by) => setEdit((e) => { const m = [...e.data.media]; const j = i + by; if (j < 0 || j >= m.length) return e; [m[i], m[j]] = [m[j], m[i]]; return { ...e, data: { ...e.data, media: m } }; });
 
@@ -185,7 +165,7 @@ export default function Social({ getAuth }) {
   const typeInfo = edit ? TYPES[edit.data.type] : null;
   const dirty = !!edit && (changeKey(edit) !== session.current.start || busy === 'upload' || busy === 'editall');
   // the X, a click outside and Escape all come here; while a save, duplicate or delete is under way the window closes by itself
-  const requestClose = () => { if (['save', 'dup', 'del'].includes(busy)) return; if (dirty) setAsking(true); else closeWindow(false); };
+  const requestClose = () => { if (['save', 'dup', 'del'].includes(busy)) return; if (dirty) setAsking(true); else closeWindow(); };
   useEffect(() => {
     if (!edit) return undefined;
     const key = (ev) => {
@@ -377,14 +357,21 @@ export default function Social({ getAuth }) {
             <div className="flex flex-wrap gap-2">
               {!readOnly && <button disabled={!!busy || problems.length > 0} onClick={() => save('schedule')} className={`${btn} bg-green-600 text-white border-green-600`}>Schedule for {easternLabel(easternToIso(edit.date, edit.time)) || '...'}</button>}
               {!readOnly && <button disabled={!!busy} onClick={() => save('draft')} className={`${btn} bg-white text-zinc-700 border-zinc-300`}>Save as draft</button>}
-              {edit.id && <button disabled={!!busy} onClick={async () => { const d = await act('dup', { action: 'duplicate', id: edit.id }, 'Duplicated as a draft without a day. Drag it onto a day.'); if (d) closeWindow(false); }} className={`${btn} bg-white text-zinc-700 border-zinc-300`}>Duplicate</button>}
-              {edit.id && edit.status !== 'publishing' && <button disabled={!!busy} onClick={async () => { if (!window.confirm(edit.status === 'posted' ? 'Remove this post from the calendar? It stays on Instagram; only this record is removed.' : 'Delete this post?')) return; const d = await act('del', { action: 'delete', id: edit.id }, 'Deleted.'); if (d) closeWindow(false); }} className={`${btn} bg-white text-red-600 border-red-200 flex items-center gap-1 ml-auto`}><Trash2 size={12} /> Delete</button>}
+              {edit.id && <button disabled={!!busy} onClick={async () => { const d = await act('dup', { action: 'duplicate', id: edit.id }, 'Duplicated as a draft without a day. Drag it onto a day.'); if (d) closeWindow(); }} className={`${btn} bg-white text-zinc-700 border-zinc-300`}>Duplicate</button>}
+              {edit.id && edit.status !== 'publishing' && <button disabled={!!busy} onClick={async () => { if (!window.confirm(edit.status === 'posted' ? 'Remove this post from the calendar? It stays on Instagram; only this record is removed.' : 'Delete this post?')) return; const d = await act('del', { action: 'delete', id: edit.id }, 'Deleted.'); if (d) closeWindow(); }} className={`${btn} bg-white text-red-600 border-red-200 flex items-center gap-1 ml-auto`}><Trash2 size={12} /> Delete</button>}
             </div>
           </div>
         </div>
       )}
 
-      {edit && asking && <LeaveDialog busy={busy} onKeep={() => setAsking(false)} onSave={() => { setAsking(false); save('draft'); }} onLeave={() => closeWindow(false)} />}
+      {edit && asking && <SocialLeaveDialog title="You have changes that are not saved."
+        note={busy === 'upload' ? 'A file is still uploading.' : busy === 'editall' ? 'The look is still being applied to the photos.' : edit.status === 'scheduled' && problems.length > 0 ? `It cannot stay scheduled yet: ${problems.join(' ')}` : ''}
+        actions={[
+          { label: 'Keep editing', kind: 'keep', onClick: () => setAsking(false) },
+          ...(edit.status === 'scheduled' ? [{ label: 'Save and keep scheduled', kind: 'primary', disabled: !!busy || problems.length > 0, onClick: () => { setAsking(false); save('schedule'); } }] : []),
+          { label: 'Save as draft', kind: 'plain', disabled: !!busy, onClick: () => { setAsking(false); save('draft'); } },
+          { label: 'Leave without saving', kind: 'danger', onClick: () => closeWindow() },
+        ]} />}
     </>
   );
 }

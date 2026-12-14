@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { X, Undo2, Redo2, RotateCcw, RotateCw, FlipHorizontal, FlipVertical, Wand2 } from 'lucide-react';
 import * as E from '../../lib/social-edit';
 import { imagePlan } from '../../lib/social-prep';
+import SocialLeaveDialog from './SocialLeaveDialog';
 
 // Photo editor of the Social tab. It only makes SETTINGS (crop, turn, sliders, look); the original file is never changed.
 // The live preview and the final post picture are made by the same picture engine (lib/social-edit.js):
@@ -109,6 +110,7 @@ export default function SocialPhotoEditor({ media, postType, photoCount = 1, api
   const [lookThumbs, setLookThumbs] = useState({});
   const [histInfo, setHistInfo] = useState({ i: 0, n: 1 });
   const [outInfo, setOutInfo] = useState(null);
+  const [asking, setAsking] = useState(false);          // Cancel was pressed with changes: the popup
   const editRef = useRef(edit), hist = useRef({ list: [E.fullEdit(media.edit)], i: 0 }), dragging = useRef(false);
   const cache = useRef({}), cropTone = useRef({}), area = useRef(null), canvas = useRef(null), timer = useRef(null), cropDrag = useRef(null), straightenStart = useRef(null), wheelTimer = useRef(null);
 
@@ -153,6 +155,7 @@ export default function SocialPhotoEditor({ media, postType, photoCount = 1, api
   useEffect(() => {
     const typing = (ev) => ev.target && (ev.target.tagName === 'TEXTAREA' || (ev.target.tagName === 'INPUT' && ev.target.type !== 'range'));
     const down = (ev) => {
+      if (asking) { if (ev.key === 'Escape' && !ev.repeat) { ev.preventDefault(); setAsking(false); } return; }   // the popup is on top
       if (typing(ev)) return;
       const k = ev.key.toLowerCase();
       if ((ev.ctrlKey || ev.metaKey) && k === 'z') { ev.preventDefault(); if (ev.shiftKey) redo(); else undo(); }
@@ -162,7 +165,17 @@ export default function SocialPhotoEditor({ media, postType, photoCount = 1, api
     const up = (ev) => { if (ev.key.toLowerCase() === 'b') setCompare(false); };
     window.addEventListener('keydown', down); window.addEventListener('keyup', up);
     return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); };
-  }, [undo, redo]);
+  }, [undo, redo, asking]);
+
+  // Cancel, and closing the browser tab, ask first when this photo's settings are not the ones it was opened with
+  const changed = E.editKey(edit) !== E.editKey(media.edit);
+  const cancel = () => { if (changed) setAsking(true); else onClose(); };
+  useEffect(() => {
+    if (!changed) return undefined;
+    const warn = (ev) => { ev.preventDefault(); ev.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [changed]);
 
   // ---- the picture after crop and resize, kept until the crop changes
   const ensureBase = (e) => {
@@ -359,7 +372,7 @@ export default function SocialPhotoEditor({ media, postType, photoCount = 1, api
         <span className="text-[10px] text-zinc-400 hidden lg:inline">The original file is never changed.</span>
         <span className="ml-auto flex items-center gap-2">
           {outInfo && outInfo.width ? <span className="text-[10px] text-zinc-400">Post picture: {outInfo.width} x {outInfo.height}</span> : null}
-          <button onClick={onClose} disabled={!!busy} className={`${smallBtn} flex items-center gap-1`}><X size={12} /> Cancel</button>
+          <button onClick={cancel} disabled={!!busy} data-editor-cancel="1" className={`${smallBtn} flex items-center gap-1`}><X size={12} /> Cancel</button>
           <button onClick={done} disabled={!ready || !!busy} className="px-4 py-1.5 rounded-lg bg-green-600 text-white text-[10px] font-black uppercase disabled:opacity-40">Done</button>
         </span>
       </div>
@@ -429,6 +442,8 @@ export default function SocialPhotoEditor({ media, postType, photoCount = 1, api
           </div>}
         </div>
       </div>
+      {asking && <SocialLeaveDialog title="You have changes to this photo that are not saved."
+        actions={[{ label: 'Keep editing', kind: 'keep', onClick: () => setAsking(false) }, { label: 'Leave without saving', kind: 'danger', onClick: onClose }]} />}
     </div>
   );
 }
