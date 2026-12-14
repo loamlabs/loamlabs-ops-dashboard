@@ -15,6 +15,7 @@ import AdminModule from '../components/tabs/AdminModule';
 import ShopHealth from '../components/tabs/ShopHealth';
 import OrderSheet from '../components/tabs/OrderSheet';
 import CurrencyPricing from '../components/tabs/CurrencyPricing';
+import Social from '../components/tabs/Social';
 
 const COMPONENT_SUGGESTIONS = {};
 
@@ -2683,6 +2684,7 @@ return { isValid: missing.length === 0, missingFields: missing };
           <SidebarLink icon={<BarChart size={18}/>} label="Insights & Analytics" active={activeTab === 'insights'} onClick={() => { setActiveTab('insights'); fetchAbandonedBuilds(); }} />
           <SidebarLink icon={<ShieldCheck size={18}/>} label="Shop Health" active={activeTab === 'audit'} onClick={() => setActiveTab('audit')} />
           <SidebarLink icon={<Layers size={18}/>} label="Order Sheet" active={activeTab === 'order_sheet'} onClick={() => setActiveTab('order_sheet')} />
+          <SidebarLink icon={<ImageIcon size={18}/>} label="Social" active={activeTab === 'social'} onClick={() => setActiveTab('social')} />
           <SidebarLink 
              icon={<Database size={18}/>} 
              label="Component Library" 
@@ -2724,6 +2726,8 @@ return { isValid: missing.length === 0, missingFields: missing };
           <CurrencyPricing getAuth={() => password || localStorage.getItem('loam_ops_auth')} />
         ) : activeTab === 'order_sheet' ? (
           <OrderSheet getAuth={() => password || localStorage.getItem('loam_ops_auth')} />
+        ) : activeTab === 'social' ? (
+          <Social getAuth={() => password || localStorage.getItem('loam_ops_auth')} />
         ) : activeTab === 'component_library' ? (
           <ComponentLibrary {...{ componentStatusFilter, setComponentStatusFilter, unsavedCount, discardUnsaved, showNotification, componentLoadError, fetchComponentLibrary, fetchComponentHistory, loadingHistory, handleSyncSpecsFromShopify, loading, selectedComponents, componentTab, handleDiscoverVariantIds, isDiscoveringVariants, Zap, handleAuditShopifySync, isAuditing, handleAddNewRow, handleCreateNewComponent, Edit3, componentData, getComponentUniqueId, syncMismatches, setComponentTab, setComponentVendorFilter, setShowMissingOnly, setShowMismatchesOnly, uniqueVendors, componentVendorFilter, showMissingOnly, showMismatchesOnly, AlertTriangle, componentSearch, setComponentSearch, componentsLoaded, finalFilteredList, Database, ComponentLibraryGrid, setSelectedComponents, gridUnsavedChanges, handleGridEdit, handleGridPaste, componentColumnWidths, startResizing, handleDragStart, handleDragOver, handleDrop, formatColumnTitle, getComponentValidation, toggleComponentSelection, handleRemoveAddedRow, handleDeleteComponent, handleDuplicateComponent, DROPDOWN_OPTIONS, handleEditComponent, saveComponentChanges, focusedCell, setFocusedCell, selectedCells, setSelectedCells, handleClipboardCopy, handleBulkPaste, editingCell, setEditingCell, componentSaving, componentColumnOrder, isComponentDrawerOpen, editingComponent, setIsComponentDrawerOpen, isDuplicateMode, getComponentValue, setEditingComponent, productSyncId, setProductSyncId, isImportingProduct, handleImportProductByID, RefreshCw, MANDATORY_FIELDS, metafieldOptionsMap, spokePolish, isBulkEditDrawerOpen, setIsBulkEditDrawerOpen, bulkEditComponent, setBulkEditComponent, handleBulkEdit }} />
         ) : null}
