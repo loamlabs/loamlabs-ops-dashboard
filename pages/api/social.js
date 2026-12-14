@@ -5,12 +5,16 @@ import { savePost, movePost, duplicatePost, deletePost, publishDue, createMockPu
 import { LIMITS, TYPES, PLATFORMS, LATE_MINUTES } from '../../lib/social';
 import { cleanListing, nasWork, applyPrepared, cleanupPlan, pickable, nasAgeMinutes, ACTIVE } from '../../lib/social-nas';
 import { asciiName, STORAGE_MAX_BYTES } from '../../lib/social-prep';
+import { connect, publicMeta, tokenCare, createMetaPublisher } from '../../lib/social-meta';
+
+export const config = { maxDuration: 60 };   // publishing a post can take several Meta calls
 
 // /api/social   (dashboard password; the clock call "tick" also accepts the cron secret)
 //   GET  ?from=ISO&to=ISO      posts in that range plus drafts without a time, the caption snippets, the limits
 //   POST { action }            save | move | duplicate | delete | snippets | upload_url | tick
 //   POST from the NAS job (cron secret): tick | nas_sync (folder list in, work list out) | nas_upload_url | nas_prepared
-// Stage 1: the publisher is the MOCK. Nothing is sent to Instagram or Facebook from here.
+//   POST (dashboard only): meta_connect | meta_dry | meta_live
+// The publisher is the MOCK until Instagram is connected AND Jerry switched "live" on. Tokens stay on the server.
 const BUCKET = 'social-media';
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;   // Supabase free plan: 50 MB per file
 const safeName = (n) => String(n || 'file').normalize('NFKD').replace(/[^A-Za-z0-9._-]+/g, '_').slice(-80) || 'file';
@@ -23,7 +27,9 @@ export default async function handler(req, res) {
     if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) return res.status(500).json({ error: 'Storage settings are missing on the server.' });
     const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
     const store = createSupabaseSocialStore(supabase);
-    const publisher = createMockPublisher();
+    let meta = null;
+    try { meta = await store.kvGet('meta', null); } catch (e) { meta = null; }
+    const publisher = meta && meta.live ? createMetaPublisher({ fetchImpl: fetch, meta }) : createMockPublisher();
     const now = new Date();
     try {
         if (req.method === 'GET') {
@@ -33,7 +39,7 @@ export default async function handler(req, res) {
             const listing = await store.kvGet('nas_folder', null);
             const pick = pickable(listing);
             const nas = { seen: !!listing, ageMinutes: nasAgeMinutes(listing, now), files: pick.files, raw: pick.raw, used: pick.used, ffmpeg: !!(listing && listing.ffmpeg) };
-            return res.status(200).json({ posts, snippets, nas, missingTable: store.missingTable, publisher: publisher.name, limits: LIMITS, types: TYPES, platforms: PLATFORMS, lateMinutes: LATE_MINUTES, maxUploadBytes: MAX_UPLOAD_BYTES });
+            return res.status(200).json({ posts, snippets, nas, meta: publicMeta(meta), tokenInVercel: !!process.env.META_USER_TOKEN, missingTable: store.missingTable, publisher: publisher.name, limits: LIMITS, types: TYPES, platforms: PLATFORMS, lateMinutes: LATE_MINUTES, maxUploadBytes: MAX_UPLOAD_BYTES });
         }
         if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
         const body = req.body || {};
@@ -69,6 +75,8 @@ export default async function handler(req, res) {
             const mail = process.env.RESEND_API_KEY && process.env.REPORT_EMAIL
                 ? async (subject, html) => { await new Resend(process.env.RESEND_API_KEY).emails.send({ from: 'Watcher <system@loamlabsusa.com>', to: process.env.REPORT_EMAIL, subject, html }); }
                 : null;
+            // once a day: is the Instagram connection still good, and does anything lapse within 10 days?
+            if (meta) { try { const care = await tokenCare({ fetchImpl: fetch, meta, now }); if (care.meta !== meta) { await store.kvSet('meta', care.meta); } if (care.email && mail) await mail(care.email.subject, care.email.html); } catch (te) { /* tried again on a later minute */ } }
             const r = await publishDue({ store, publisher, now, sendEmail: mail });
             // post-ready copies are deleted from the file bucket a few days after the post went out (originals stay on the NAS)
             let cleaned = 0;
@@ -102,6 +110,24 @@ export default async function handler(req, res) {
                 const data = applyPrepared(p, body);
                 if (!data) out = { ok: true, ignored: 'the post no longer uses this file' };
                 else out = (await store.update(p.id, { data }, p.status)) ? { ok: true } : { ok: true, ignored: 'the post changed in the meantime; it is prepared again on the next round' };
+            }
+        }
+        else if (action === 'meta_connect') {
+            const c = await connect({ fetchImpl: fetch, userToken: process.env.META_USER_TOKEN, now });
+            if (c.ok) { await store.kvSet('meta', { ...c.meta, live: false }); out = { ok: true, meta: publicMeta(c.meta) }; } else out = c;
+        }
+        else if (action === 'meta_live') {
+            if (!meta) out = { ok: false, error: 'Connect Instagram first.' };
+            else { const next = { ...meta, live: body.on === true }; await store.kvSet('meta', next); out = { ok: true, meta: publicMeta(next) }; }
+        }
+        else if (action === 'meta_dry') {
+            // creates an UNPUBLISHED container for one picture and reads the publishing limit. Nothing is published.
+            if (!meta) out = { ok: false, error: 'Connect Instagram first.' };
+            else {
+                const all = await store.list({});
+                const pic = all.flatMap((p) => (p.data && p.data.media) || []).reverse().find((m) => m.kind === 'image' && m.url);
+                if (!pic) out = { ok: false, error: 'The dry test needs one picture with a public address: make a draft with a JPEG first.' };
+                else { try { out = { ok: true, dry: await createMetaPublisher({ fetchImpl: fetch, meta }).dryTest(pic.url), picture: pic.name }; } catch (de) { out = { ok: false, error: 'Meta refused the dry test: ' + de.message }; } }
             }
         }
         else return res.status(400).json({ error: 'Unknown action.' });
