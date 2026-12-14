@@ -17,13 +17,14 @@ If the NAS or this job is off for more than 60 minutes past a post's time, that 
 - You know the dashboard's clock secret: it is the value of `CRON_SECRET` in Vercel (Project, Settings, Environment Variables). You type it into the NAS only.
 
 ## Steps (UGOS, Docker app)
-1. In File Manager, create the folder `docker/social/data` (next to `docker/alpina`).
+1. In **Files** on the NAS, make sure your Social folder exists (create it if not). The job does not create it. Then open the shared folder **docker** and create `social`, and inside it `data`, so you have `docker/social/data` (next to `docker/alpina`).
 2. Docker app, **Project**, **Create**. Name it `social`. Paste the whole content of `docker/social/docker-compose.yml`.
-3. Change two things in the pasted text:
-   - the line `- /volume1/Photos/Social:/social`: replace the left side with the real path of your Social folder on the NAS;
+3. Change three things in the pasted text:
+   - the line `- /volume1/Photos/Social:/social`: replace the left side with the real path of your Social folder on the NAS (in **Files**, right-click the folder, **Properties** shows it). If the path has spaces, put the whole line after the dash in double quotes, like `- "/volume3/My Share/Social Photos:/social"`. Quotes around the left side only do not work;
+   - the line `- /volume1/docker/social/data:/data`: if your docker shared folder is on another volume, change `volume1` to match (it is the same volume as in your `alpina-stock` project);
    - `SOCIAL_SECRET: "TYPE_HERE"`: type the clock secret between the quotes.
 4. Start the project. The first start takes a few minutes (it downloads the video tool).
-5. Look at `docker/social/data/status.txt`. A healthy line looks like: `clock: posted 0, failed 0, missed 0; files 12, previews 12, prepared 0, ...`.
+5. Read the job's answer: Docker app, **Container**, **social-job**, **Log** tab. (The same line is in `docker/social/data/status.txt`, but the NAS Files app only offers to download text files.) A healthy line looks like: `clock: posted 0, failed 0, missed 0; files 12, previews 12, prepared 0, ...`. A minute that is the same as the one before is not printed again.
 6. In the dashboard, Social tab: the yellow bar says "The NAS job is running". Open a post, press **Select from folder**: your files show with previews.
 
 ## Test with one sample file
@@ -48,6 +49,7 @@ If the NAS or this job is off for more than 60 minutes past a post's time, that 
 | `STOP: the Social folder is not connected` | fix the left side of the `/social` volume line |
 | `clock: FAILED: Unauthorized` | the secret is not the same as `CRON_SECRET` in Vercel |
 | `video tool MISSING` | the NAS could not download ffmpeg; check its internet connection and restart the project. Photos still work |
+| the line says `files 0` but the Social folder has pictures | the left side of the `/social` line is not your Social folder (a typing slip makes Docker create a new empty folder with that name). Correct the line, restart, and delete the empty folder |
 | a file name with `cannot go back` or `already in Used` | two files have the same name in Social and Used; rename one |
 
 To update the job after a new pull request is merged: stop and start the project.
