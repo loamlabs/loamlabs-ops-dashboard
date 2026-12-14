@@ -120,10 +120,11 @@ test('spoke count: the grid names first, then the row\'s own "Spoke Count" optio
   assert.equal(rowSpacing({ 'Option2 Name': 'Hub Spacing', 'Option2 Value': '12x148mm (Boost)' }), '12x148mm (Boost)');
 });
 
-test('rims, spokes and nipples match as before', () => {
+test('rims with the old columns, spokes and nipples still match', () => {
   const rimVariants = [{ ...V(1, { Size: '27.5"', 'Spoke Count': '32h' }), metafields: [{ key: 'rim_erd', value: '560' }] }, { ...V(2, { Size: '29"', 'Spoke Count': '28h' }), metafields: [{ key: 'rim_erd', value: '599' }] }, { ...V(3, { Size: '29"', 'Spoke Count': '32h' }), metafields: [{ key: 'rim_erd', value: '599' }] }];
   const rims = link([{ _rid: 'a', Title: 'Rim', 'Rim Size': '29"', 'Hole Count': '32', 'Rim Erd': '599' }, { _rid: 'b', Title: 'Rim', 'Rim Size': '29', 'Hole Count': '28h', 'Rim Erd': '590' }, { _rid: 'c', Title: 'Rim', 'Rim Size': '', 'Hole Count': '32' }], rimVariants, 'rims');
-  assert.deepEqual(rims.map((o) => [o.rid, o.newVariantId, o._hasSpecMismatch]), [['a', '3', false], ['b', '2', true]]);
+  // row b fits on size and count but its ERD is 9 mm off: since the rim fix it is shown as "needs a look" and not linked (see link-variants-rims.test.js)
+  assert.deepEqual(rims.map((o) => [o.rid, o.newVariantId, !!o.needsLook]), [['a', '3', false], ['b', undefined, true]]);
   assert.equal(rims[0].matchLabel, '');
   const spokes = link([{ _rid: 's', Title: 'Spoke' }], [V(7, { Length: '260mm' }), V(8, { Length: '-' })], 'spokes');
   assert.equal(spokes[0].newVariantId, '8');
