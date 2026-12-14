@@ -3,7 +3,7 @@ import { Resend } from 'resend';
 import { createSupabaseSocialStore } from '../../lib/social-store';
 import { savePost, movePost, duplicatePost, deletePost, publishDue, createMockPublisher } from '../../lib/social-run';
 import { LIMITS, TYPES, PLATFORMS, LATE_MINUTES } from '../../lib/social';
-import { cleanListing, nasWork, applyPrepared, cleanupPlan, discardPlan, pickable, nasAgeMinutes, ACTIVE, jobVersion, workCopyPlan, applyWorkCopy } from '../../lib/social-nas';
+import { cleanListing, nasWork, applyPrepared, cleanupPlan, cleanedResult, discardPlan, pickable, nasAgeMinutes, ACTIVE, jobVersion, workCopyPlan, applyWorkCopy } from '../../lib/social-nas';
 import { cleanSavedLooks } from '../../lib/social-edit';
 import { asciiName, STORAGE_MAX_BYTES } from '../../lib/social-prep';
 import { connect, publicMeta, tokenCare, createMetaPublisher } from '../../lib/social-meta';
@@ -88,7 +88,7 @@ export default async function handler(req, res) {
         else if (action === 'discard_uploads') {
             // the post window was closed without saving: remove what it had uploaded, unless a saved post uses it
             const prefix = supabase.storage.from(BUCKET).getPublicUrl('').data.publicUrl.replace(/\/?$/, '/');
-            const paths = discardPlan(await store.list({}), body.urls, prefix);
+            const paths = discardPlan(await store.listAll(), body.urls, prefix);
             const { error } = paths.length ? await supabase.storage.from(BUCKET).remove(paths) : { error: null };
             out = error ? { ok: false, error: 'Could not remove the unused files: ' + String(error.message).slice(0, 120) } : { ok: true, removed: paths.length };
         }
@@ -103,10 +103,10 @@ export default async function handler(req, res) {
             let cleaned = 0;
             try {
                 const prefix = supabase.storage.from(BUCKET).getPublicUrl('').data.publicUrl.replace(/\/?$/, '/');
-                for (const c of cleanupPlan(await store.list({}), now, prefix).slice(0, 5)) {
+                for (const c of cleanupPlan(await store.listAll(), now, prefix).slice(0, 5)) {
                     if (c.paths.length) { const { error } = await supabase.storage.from(BUCKET).remove(c.paths); if (error) continue; }
                     const p = await store.get(c.postId);
-                    if (p) { await store.update(c.postId, { result: { ...(p.result || {}), cleaned: now.toISOString() } }, 'posted'); cleaned++; }
+                    if (p) { await store.update(c.postId, { result: cleanedResult(p.result, c, now) }, 'posted'); if (!c.waiting) cleaned++; }
                 }
             } catch (ce) { /* cleaning is tried again on a later minute */ }
             out = { ok: true, posted: r.posted.length, failed: r.failed.length, missed: r.missed.length, waiting: r.waiting, notReady: r.notReady || 0, emailed: r.emailed, publisher: r.publisher, cleaned };
