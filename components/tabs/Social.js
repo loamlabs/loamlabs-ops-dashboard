@@ -26,6 +26,7 @@ export default function Social({ getAuth }) {
   const [busy, setBusy] = useState('');
   const [edit, setEdit] = useState(null);                   // the post being edited
   const [dragOver, setDragOver] = useState('');
+  const [picker, setPicker] = useState(null);               // null = closed, otherwise the set of picked file names
   const fileInput = useRef(null);
 
   const range = useMemo(() => {
@@ -131,7 +132,7 @@ export default function Social({ getAuth }) {
       </div>
 
       {info && info.missingTable && <div className="mb-4 p-4 rounded-xl bg-red-600 text-white font-bold text-sm">The storage tables do not exist yet. Run SOCIAL_TABLES.sql once in Supabase (SQL Editor), then reload this page.</div>}
-      {info && info.publisher === 'mock' && <div className="mb-4 p-3 rounded-xl bg-amber-100 text-amber-900 font-bold text-xs flex flex-wrap items-center gap-3"><AlertTriangle size={14} /> TEST MODE: nothing is sent to Instagram or Facebook yet. A scheduled post is only marked Posted here. The clock that runs every minute comes with the NAS job.
+      {info && info.publisher === 'mock' && <div className="mb-4 p-3 rounded-xl bg-amber-100 text-amber-900 font-bold text-xs flex flex-wrap items-center gap-3"><AlertTriangle size={14} /> TEST MODE: nothing is sent to Instagram or Facebook yet. A scheduled post is only marked Posted here.{info.nas && info.nas.seen ? (info.nas.ageMinutes > 5 ? ` The NAS job last reported ${info.nas.ageMinutes} minutes ago: the clock may be stopped.` : ' The NAS job is running (the clock ticks every minute).') : ' The NAS job is not installed yet, so nothing goes out by itself.'}
         <button disabled={!!busy} onClick={() => act('tick', { action: 'tick' }, (d) => `Clock step done: ${d.posted} posted (test), ${d.failed} failed, ${d.missed} missed, ${d.waiting} still going out.${d.emailed ? ' An email was sent.' : ''}`)} className={`${btn} bg-white text-amber-900 border-amber-300 flex items-center gap-1`}><RefreshCcw size={12} className={busy === 'tick' ? 'animate-spin' : ''} /> Run due posts now</button></div>}
       {note && !edit && <div className={`mb-4 p-3 rounded-xl font-bold text-sm ${note.kind === 'ok' ? 'bg-green-100 text-green-900' : 'bg-red-100 text-red-800'}`}>{note.text}</div>}
 
@@ -165,6 +166,30 @@ export default function Social({ getAuth }) {
 
       {unscheduled.length > 0 && <div className="mt-4 p-3 bg-white rounded-2xl border border-zinc-200"><div className="text-[10px] font-black uppercase text-zinc-400 mb-2">Drafts without a day (drag one onto a day)</div><div className="flex flex-wrap gap-2">{unscheduled.map((p) => <div key={p.id} className="w-56">{chip(p)}</div>)}</div></div>}
 
+      {edit && picker && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-start justify-center overflow-auto p-6" onClick={() => setPicker(null)}>
+          <div className="bg-white rounded-2xl w-full max-w-4xl p-6" onClick={(ev) => ev.stopPropagation()}>
+            <div className="flex items-center justify-between mb-3"><div className="font-black text-xl text-zinc-900">NAS Social folder</div><button onClick={() => setPicker(null)} className="text-zinc-400"><X size={20} /></button></div>
+            {(() => { const nas = (info && info.nas) || { seen: false, files: [] }; const taken = new Set(edit.data.media.filter((m) => m.source === 'nas').map((m) => m.nasFile)); const files = nas.files.filter((f) => !taken.has(f.name)); return (<>
+              {!nas.seen && <div className="p-3 rounded-xl bg-red-100 text-red-800 text-xs font-bold">The NAS job has not reported yet. Install it first (docs/SOCIAL_NAS_SETUP.md).</div>}
+              {nas.seen && nas.ageMinutes > 5 && <div className="mb-3 p-3 rounded-xl bg-red-100 text-red-800 text-xs font-bold">The NAS job last reported {nas.ageMinutes} minutes ago. It may be stopped: this list can be out of date, and posts will not go out.</div>}
+              {nas.seen && <div className="text-[11px] text-zinc-500 mb-3">{files.length} file(s) to pick from · {nas.used} in Used{nas.raw ? ` · ${nas.raw} raw camera file(s) not shown (export a JPEG)` : ''}{nas.ffmpeg ? '' : ' · the video tool is missing on the NAS, videos cannot be prepared'}</div>}
+              <div className="grid grid-cols-3 md:grid-cols-5 gap-3 max-h-[60vh] overflow-auto">
+                {files.map((f) => { const on = picker.has(f.name); return (
+                  <div key={f.name} onClick={() => setPicker((p) => { const n = new Set(p); if (n.has(f.name)) n.delete(f.name); else n.add(f.name); return n; })} className={`cursor-pointer rounded-xl border-2 p-1 ${on ? 'border-blue-600 bg-blue-50' : 'border-zinc-200'}`}>
+                    {f.thumb ? <img src={f.thumb} alt="" className="w-full h-28 object-cover rounded-lg" /> : <div className="w-full h-28 rounded-lg bg-zinc-900 text-white text-[10px] font-black flex items-center justify-center">{f.kind === 'video' ? 'VIDEO' : 'NO PREVIEW YET'}</div>}
+                    <div className="text-[10px] font-bold text-zinc-700 truncate mt-1" title={f.name}>{f.kind === 'video' ? '▶ ' : ''}{f.name}</div>
+                    <div className="text-[9px] text-zinc-400">{(f.bytes / 1048576).toFixed(1)} MB</div>
+                  </div>); })}
+              </div>
+              <div className="mt-4 flex gap-2">
+                <button disabled={picker.size === 0} onClick={() => { const add = nas.files.filter((f) => picker.has(f.name)).map((f) => ({ id: 'm' + Math.random().toString(36).slice(2, 10), kind: f.kind, name: f.name, url: '', thumb: f.thumb, alt: '', source: 'nas', nasFile: f.name, bytes: f.bytes, prepared: false, note: '' })); setData({ media: [...edit.data.media, ...add] }); setPicker(null); }} className={`${btn} bg-blue-600 text-white border-blue-600`}>Add {picker.size || ''} to the post</button>
+                <button onClick={() => setPicker(null)} className={`${btn} bg-white text-zinc-600 border-zinc-300`}>Cancel</button>
+              </div></>); })()}
+          </div>
+        </div>
+      )}
+
       {edit && (
         <div className="fixed inset-0 bg-black/50 z-40 flex items-start justify-center overflow-auto p-6" onClick={() => setEdit(null)}>
           <div className="bg-white rounded-2xl w-full max-w-3xl p-6" onClick={(ev) => ev.stopPropagation()}>
@@ -189,7 +214,7 @@ export default function Social({ getAuth }) {
             <div className="mb-4">
               <div className="flex items-center justify-between"><span className="text-[10px] font-black uppercase text-zinc-500">Photos and video ({edit.data.media.length} of {typeInfo.max})</span>
                 <span className="flex gap-2">
-                  <button disabled title="Comes with the NAS job (Stage 2): pick from the NAS Social folder" className={`${btn} bg-white text-zinc-400 border-zinc-200`}>Select from folder (after the NAS job)</button>
+                  <button disabled={readOnly || !!busy} onClick={() => { setPicker(new Set()); load(); }} className={`${btn} bg-white text-zinc-700 border-zinc-300`}>Select from folder</button>
                   <button disabled={readOnly || !!busy} onClick={() => fileInput.current && fileInput.current.click()} className={`${btn} bg-white text-zinc-700 border-zinc-300`}>Add from this PC</button>
                   <input ref={fileInput} type="file" multiple accept="image/*,video/*" className="hidden" onChange={(e) => { addFiles([...e.target.files]); e.target.value = ''; }} />
                 </span></div>
@@ -200,6 +225,8 @@ export default function Social({ getAuth }) {
                     {m.thumb ? <img src={m.thumb} alt="" className="w-16 h-16 object-cover rounded-lg border border-zinc-200" /> : <div className="w-16 h-16 rounded-lg bg-zinc-900 text-white text-[9px] font-black flex items-center justify-center">{m.kind === 'video' ? 'VIDEO' : 'FILE'}</div>}
                     <div className="flex-grow">
                       <div className="text-xs font-bold text-zinc-800">{m.name} <span className="text-zinc-400 font-normal">{m.bytes ? (m.bytes / 1048576).toFixed(1) + ' MB' : ''}</span></div>
+                      {m.source === 'nas' && !m.prepared && !(m.note || '').startsWith('PREP FAILED') && <div className="text-[11px] text-amber-700 font-bold">From the NAS folder. The NAS job moves it to Used and makes the post-ready copy within a minute or two of saving.</div>}
+                      {m.source === 'nas' && m.prepared && <div className="text-[11px] text-green-700 font-bold">Post-ready copy made{m.width ? ` (${m.width} x ${m.height})` : ''}.</div>}
                       {m.note && <div className="text-[11px] text-red-600 font-bold">{m.note}</div>}
                       {m.kind === 'image' && edit.data.type !== 'story' && <input disabled={readOnly} value={m.alt} maxLength={LIMITS.altChars} onChange={(e) => setData({ media: edit.data.media.map((x) => (x.id === m.id ? { ...x, alt: e.target.value } : x)) })} placeholder="Alt text (describes the picture for people who cannot see it)" className="mt-1 w-full p-1.5 rounded border border-zinc-300 text-xs" />}
                     </div>
