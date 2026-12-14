@@ -1,5 +1,5 @@
 {
- "note": "Copy of the converted-hub pairs of the component-api repo (tests/fixtures/converted-hub-variants.json), with the library rows of those products and the store variants as read on Dec 14 2026 (ids, titles, options and the spacing field only).",
+ "note": "Copy of the converted-hub pairs of the component-api repo (tests/fixtures/converted-hub-variants.json), with the library rows of those products and the store variants as read on Dec 13 2026 (ids, titles, options and the spacing field only).",
  "pairs": [
   {
    "variant_id": "68289295188275",
