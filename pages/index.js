@@ -8,6 +8,7 @@ import { RefreshCcw, RefreshCw, Search, Package, ShieldCheck, ShieldAlert, Plus,
 import ComponentLibrary from '../components/tabs/ComponentLibrary';
 import { findLegacyKeys } from '../lib/components-keys';
 import { hydrateRows, rowIdOf } from '../lib/component-rows';
+import { proposeLinksForProduct } from '../lib/link-variants';
 import { countConnections } from '../lib/vendor-connections';
 import Insights from '../components/tabs/Insights';
 import AdminModule from '../components/tabs/AdminModule';
@@ -1046,82 +1047,9 @@ return { isValid: missing.length === 0, missingFields: missing };
          }
          const { variants, title } = await res.json();
          
-         // --- FIX: Create a pool of available variants to ensure 1-to-1 matching ---
-         let localVariantPool = [...variants];
+         // The matching itself lives in lib/link-variants.js (tested). Hubs: a row that carries a spacing only matches a variant with that spacing.
          const componentsForPid = candidates.filter(c => getCleanShopifyId(getComponentValue(c, 'shopify_product_id')) === pid);
-         
-         for (const comp of componentsForPid) {
-             const compTitle = getComponentValue(comp, 'Title') || comp.Title || 'Unnamed';
-             console.group(`[Discovery] Scanning: ${compTitle}`);
-             
-             // --- BEST-FIT MATCHING ENGINE ---
-             const norm = (val) => String(val || "").toLowerCase().replace(/["'\\]/g, '').trim();
-             
-             // 1. Identify all Technical Candidates
-             const techCandidates = localVariantPool.filter(v => {
-                 const vOpts = Object.values(v.options || {}).map(norm);
-                 
-                 if (tab === 'rims') {
-                     const cSizeRaw = getComponentValue(comp, 'Rim Size');
-                     const cSize = norm(cSizeRaw);
-                     const cHoles = norm(getComponentValue(comp, 'Hole Count')).replace(/\D/g, '');
-                     if (!cSize || !cHoles) {
-                        return false;
-                     }
-
-                     const sizeMatch = vOpts.some(vo => vo === cSize || vo.replace(/\D/g, '') === cSize.replace(/\D/g, ''));
-                     const holeMatch = vOpts.some(vo => vo.replace(/\D/g, '') === cHoles);
-                     
-                     return sizeMatch && holeMatch;
-                  }
-                 
-                 if (tab === 'hubs') {
-                    const cHolesVal = getComponentValue(comp, 'Hole Count') || getComponentValue(comp, 'Spoke Count');
-                    const cHoles = norm(cHolesVal).replace(/\D/g, '');
-                    if (!cHoles) return false;
-                    return vOpts.some(vo => vo.replace(/\D/g, '') === cHoles);
-                 }
-
-                 if (tab === 'spokes') return vOpts.some(vo => vo === '-');
-                 if (tab === 'nipples') return true;
-                 return false;
-             });
-
-             if (techCandidates.length > 0) {
-                // 2. Select the FIRST technical match (Color is Ignored as requested)
-                const match = techCandidates[0];
-
-                // 3. Process the Match
-                let hasSpecMismatch = false;
-                if (tab === 'rims') {
-                   const shopErd = match.metafields?.find(m => m.key === 'rim_erd')?.value;
-                   const gridErd = getComponentValue(comp, 'Rim Erd');
-                   if (shopErd && gridErd) {
-                      const diff = Math.abs(parseFloat(shopErd) - parseFloat(gridErd));
-                      if (diff > 2) hasSpecMismatch = true;
-                   }
-                }
-
-                proposals.push({
-                   rid: comp?._rid || comp.id,
-                   title: compTitle,
-                   productTitle: title,
-                   variantTitle: match.title,
-                   newVariantId: match.id,
-                   fullGid: match.full_id,
-                   _hasSpecMismatch: hasSpecMismatch
-                });
-                
-                // 4. Remove from pool
-                const poolIdx = localVariantPool.indexOf(match);
-                if (poolIdx !== -1) localVariantPool.splice(poolIdx, 1);
-             } else {
-                 const cSize = norm(getComponentValue(comp, 'Rim Size'));
-                 const cHoles = norm(getComponentValue(comp, 'Hole Count')).replace(/\D/g, '');
-              }
-
-             console.groupEnd();
-          }
+         proposals.push(...proposeLinksForProduct({ tab, components: componentsForPid, variants, productTitle: title, get: getComponentValue }));
        }
        
        if (proposals.length === 0) {
@@ -1406,7 +1334,8 @@ return { isValid: missing.length === 0, missingFields: missing };
    const applyVariantDiscovery = () => {
       const tab = componentTab;
       const updates = {};
-      proposedVariantUpdates.forEach(p => {
+      const toApply = proposedVariantUpdates.filter(p => !p.needsLook && p.newVariantId);
+      toApply.forEach(p => {
          updates[p.rid] = { ...updates[p.rid], shopify_variant_id: p.newVariantId };
       });
       
@@ -1416,7 +1345,7 @@ return { isValid: missing.length === 0, missingFields: missing };
       }));
       
       setShowVariantSyncModal(false);
-      showNotification(`Applied ${proposedVariantUpdates.length} proposed Variant IDs to the grid! Review and Sync to save permanently.`, "success");
+      showNotification(`Applied ${toApply.length} proposed Variant IDs to the grid! Review and Sync to save permanently.`, "success");
    };
 
   const handleAddNewRow = (count = 1) => {
@@ -3460,7 +3389,7 @@ return { isValid: missing.length === 0, missingFields: missing };
              <div className="flex-grow overflow-y-auto p-8 border-b border-zinc-50">
                 <div className="bg-emerald-50 p-4 rounded-2xl mb-6 text-xs text-emerald-800 font-bold border border-emerald-100 flex items-center gap-3">
                    <div className="w-8 h-8 bg-emerald-100 rounded-full flex items-center justify-center"><CheckCircle size={16}/></div>
-                   Successfully matched {proposedVariantUpdates.length} items using Specs-to-Options mapping.
+                   Successfully matched {proposedVariantUpdates.filter(p => !p.needsLook).length} items using Specs-to-Options mapping.{proposedVariantUpdates.some(p => p.needsLook) ? ` ${proposedVariantUpdates.filter(p => p.needsLook).length} need a look and will not be linked.` : ''}
                 </div>
 
                 <div className="space-y-3">
@@ -3470,8 +3399,13 @@ return { isValid: missing.length === 0, missingFields: missing };
                             <div className="text-[10px] font-black uppercase text-zinc-400 mb-1">{p.productTitle}</div>
                             <div className="text-sm font-black italic">{p.name}</div>
                             <div className="flex items-center gap-2 mt-1">
+                               {p.needsLook ? (
+                                  <span className="text-[9px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200 tracking-tight">Needs a look, not linked ({p.reason}{p.matchLabel ? `: ${p.matchLabel}` : ''}): {(p.candidates || []).map(c => `${c.title} (${c.id})`).join(' | ')}</span>
+                               ) : (<>
                                <span className="text-[9px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-100 uppercase tracking-tight">Match: {p.variantTitle}</span>
+                               {p.matchLabel && <span className="text-[9px] font-bold text-zinc-600 bg-white px-2 py-0.5 rounded-full border border-zinc-200 tracking-tight">Row: {p.matchLabel}</span>}
                                <span className="text-[9px] font-bold text-zinc-400">ID: {p.newVariantId}</span>
+                               </>)}
                             </div>
                          </div>
                          <div className="opacity-0 group-hover:opacity-100 transition-opacity">
