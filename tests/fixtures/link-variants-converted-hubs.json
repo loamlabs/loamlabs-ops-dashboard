@@ -1,0 +1,780 @@
+{
+ "note": "Copy of the converted-hub pairs of the component-api repo (tests/fixtures/converted-hub-variants.json), with the library rows of those products and the store variants as read on Dec 13 2026 (ids, titles, options and the spacing field only).",
+ "pairs": [
+  {
+   "variant_id": "68289295188275",
+   "base_variant_id": "51708061843763",
+   "product_id": "9784149180723",
+   "spacing": "10x135mm QR"
+  },
+  {
+   "variant_id": "68289296073011",
+   "base_variant_id": "68008571601203",
+   "product_id": "9784105828659",
+   "spacing": "10x135mm QR"
+  },
+  {
+   "variant_id": "68289296400691",
+   "base_variant_id": "68008639889715",
+   "product_id": "9784139972915",
+   "spacing": "10x135mm QR"
+  },
+  {
+   "variant_id": "68289296433459",
+   "base_variant_id": "68008593555763",
+   "product_id": "9784125522227",
+   "spacing": "10x135mm QR"
+  },
+  {
+   "variant_id": "68289296695603",
+   "base_variant_id": "68008593588531",
+   "product_id": "9784125522227",
+   "spacing": "10x135mm QR"
+  },
+  {
+   "variant_id": "68289296728371",
+   "base_variant_id": "68008584020275",
+   "product_id": "9784136892723",
+   "spacing": "9x100mm QR"
+  },
+  {
+   "variant_id": "68289296990515",
+   "base_variant_id": "68008584053043",
+   "product_id": "9784136892723",
+   "spacing": "9x100mm QR"
+  },
+  {
+   "variant_id": "68289297154355",
+   "base_variant_id": "68008584020275",
+   "product_id": "9784136892723",
+   "spacing": "15x100mm"
+  },
+  {
+   "variant_id": "68289297187123",
+   "base_variant_id": "68008584053043",
+   "product_id": "9784136892723",
+   "spacing": "15x100mm"
+  },
+  {
+   "variant_id": "68289297449267",
+   "base_variant_id": "68008633303347",
+   "product_id": "9784138432819",
+   "spacing": "9x100mm QR"
+  },
+  {
+   "variant_id": "68289297482035",
+   "base_variant_id": "68008633303347",
+   "product_id": "9784138432819",
+   "spacing": "15x100mm"
+  }
+ ],
+ "products": {
+  "9784149180723": {
+   "title": "DT Swiss 180 EXP SP Rear Hub - Centerlock",
+   "variants": [
+    {
+     "id": "51708061843763",
+     "full_id": "gid://shopify/ProductVariant/51708061843763",
+     "title": "24h / Black / 12x142mm",
+     "options": {
+      "Spoke Count": "24h",
+      "Color": "Black",
+      "Hub Spacing": "12x142mm"
+     },
+     "metafields": [
+      {
+       "key": "wheel_spec_hub_spacing",
+       "value": "12x142mm"
+      }
+     ]
+    },
+    {
+     "id": "68008525660467",
+     "full_id": "gid://shopify/ProductVariant/68008525660467",
+     "title": "28h / Black / 12x148mm (Boost)",
+     "options": {
+      "Spoke Count": "28h",
+      "Color": "Black",
+      "Hub Spacing": "12x148mm (Boost)"
+     },
+     "metafields": [
+      {
+       "key": "wheel_spec_hub_spacing",
+       "value": "12x148mm (Boost)"
+      }
+     ]
+    },
+    {
+     "id": "68289295188275",
+     "full_id": "gid://shopify/ProductVariant/68289295188275",
+     "title": "24h / Black / 10x135mm QR",
+     "options": {
+      "Spoke Count": "24h",
+      "Color": "Black",
+      "Hub Spacing": "10x135mm QR"
+     },
+     "metafields": [
+      {
+       "key": "wheel_spec_hub_spacing",
+       "value": "10x135mm QR"
+      }
+     ]
+    }
+   ]
+  },
+  "9784105828659": {
+   "title": "DT Swiss 240 EXP SP Rear Hub - Centerlock",
+   "variants": [
+    {
+     "id": "51707821556019",
+     "full_id": "gid://shopify/ProductVariant/51707821556019",
+     "title": "28h / Black / 12x148mm (Boost)",
+     "options": {
+      "Spoke Count": "28h",
+      "Color": "Black",
+      "Hub Spacing": "12x148mm (Boost)"
+     },
+     "metafields": [
+      {
+       "key": "wheel_spec_hub_spacing",
+       "value": "12x148mm (Boost)"
+      }
+     ]
+    },
+    {
+     "id": "68008571601203",
+     "full_id": "gid://shopify/ProductVariant/68008571601203",
+     "title": "24h / Black / 12x142mm",
+     "options": {
+      "Spoke Count": "24h",
+      "Color": "Black",
+      "Hub Spacing": "12x142mm"
+     },
+     "metafields": [
+      {
+       "key": "wheel_spec_hub_spacing",
+       "value": "12x142mm"
+      }
+     ]
+    },
+    {
+     "id": "68289296073011",
+     "full_id": "gid://shopify/ProductVariant/68289296073011",
+     "title": "24h / Black / 10x135mm QR",
+     "options": {
+      "Spoke Count": "24h",
+      "Color": "Black",
+      "Hub Spacing": "10x135mm QR"
+     },
+     "metafields": [
+      {
+       "key": "wheel_spec_hub_spacing",
+       "value": "10x135mm QR"
+      }
+     ]
+    }
+   ]
+  },
+  "9784139972915": {
+   "title": "DT Swiss 350 SP Rear Hub - Centerlock 2021+",
+   "variants": [
+    {
+     "id": "51708035072307",
+     "full_id": "gid://shopify/ProductVariant/51708035072307",
+     "title": "28h / Black / 12x148mm (Boost)",
+     "options": {
+      "Spoke Count": "28h",
+      "Color": "Black",
+      "Hub Spacing": "12x148mm (Boost)"
+     },
+     "metafields": [
+      {
+       "key": "wheel_spec_hub_spacing",
+       "value": "12x148mm (Boost)"
+      }
+     ]
+    },
+    {
+     "id": "68008639889715",
+     "full_id": "gid://shopify/ProductVariant/68008639889715",
+     "title": "24h / Black / 12x142mm",
+     "options": {
+      "Spoke Count": "24h",
+      "Color": "Black",
+      "Hub Spacing": "12x142mm"
+     },
+     "metafields": [
+      {
+       "key": "wheel_spec_hub_spacing",
+       "value": "12x142mm"
+      }
+     ]
+    },
+    {
+     "id": "68289296400691",
+     "full_id": "gid://shopify/ProductVariant/68289296400691",
+     "title": "24h / Black / 10x135mm QR",
+     "options": {
+      "Spoke Count": "24h",
+      "Color": "Black",
+      "Hub Spacing": "10x135mm QR"
+     },
+     "metafields": [
+      {
+       "key": "wheel_spec_hub_spacing",
+       "value": "10x135mm QR"
+      }
+     ]
+    }
+   ]
+  },
+  "9784125522227": {
+   "title": "DT Swiss 350 Classic Flange Rear Hub - Centerlock 2021+",
+   "variants": [
+    {
+     "id": "51707934572851",
+     "full_id": "gid://shopify/ProductVariant/51707934572851",
+     "title": "28h / Black / 12x148mm (Boost)",
+     "options": {
+      "Spoke Count": "28h",
+      "Color": "Black",
+      "Hub Spacing": "12x148mm (Boost)"
+     },
+     "metafields": [
+      {
+       "key": "wheel_spec_hub_spacing",
+       "value": "12x148mm (Boost)"
+      }
+     ]
+    },
+    {
+     "id": "51707934605619",
+     "full_id": "gid://shopify/ProductVariant/51707934605619",
+     "title": "32h / Black / 12x148mm (Boost)",
+     "options": {
+      "Spoke Count": "32h",
+      "Color": "Black",
+      "Hub Spacing": "12x148mm (Boost)"
+     },
+     "metafields": [
+      {
+       "key": "wheel_spec_hub_spacing",
+       "value": "12x148mm (Boost)"
+      }
+     ]
+    },
+    {
+     "id": "68008593555763",
+     "full_id": "gid://shopify/ProductVariant/68008593555763",
+     "title": "24h / Black / 12x142mm",
+     "options": {
+      "Spoke Count": "24h",
+      "Color": "Black",
+      "Hub Spacing": "12x142mm"
+     },
+     "metafields": [
+      {
+       "key": "wheel_spec_hub_spacing",
+       "value": "12x142mm"
+      }
+     ]
+    },
+    {
+     "id": "68008593588531",
+     "full_id": "gid://shopify/ProductVariant/68008593588531",
+     "title": "28h / Black / 12x142mm",
+     "options": {
+      "Spoke Count": "28h",
+      "Color": "Black",
+      "Hub Spacing": "12x142mm"
+     },
+     "metafields": [
+      {
+       "key": "wheel_spec_hub_spacing",
+       "value": "12x142mm"
+      }
+     ]
+    },
+    {
+     "id": "68289296433459",
+     "full_id": "gid://shopify/ProductVariant/68289296433459",
+     "title": "24h / Black / 10x135mm QR",
+     "options": {
+      "Spoke Count": "24h",
+      "Color": "Black",
+      "Hub Spacing": "10x135mm QR"
+     },
+     "metafields": [
+      {
+       "key": "wheel_spec_hub_spacing",
+       "value": "10x135mm QR"
+      }
+     ]
+    },
+    {
+     "id": "68289296695603",
+     "full_id": "gid://shopify/ProductVariant/68289296695603",
+     "title": "28h / Black / 10x135mm QR",
+     "options": {
+      "Spoke Count": "28h",
+      "Color": "Black",
+      "Hub Spacing": "10x135mm QR"
+     },
+     "metafields": [
+      {
+       "key": "wheel_spec_hub_spacing",
+       "value": "10x135mm QR"
+      }
+     ]
+    }
+   ]
+  },
+  "9784136892723": {
+   "title": "DT Swiss 350 Classic Flange Front Hub - Centerlock",
+   "variants": [
+    {
+     "id": "51708023144755",
+     "full_id": "gid://shopify/ProductVariant/51708023144755",
+     "title": "28h / Black / 15x110mm",
+     "options": {
+      "Spoke Count": "28h",
+      "Color": "Black",
+      "Hub Spacing": "15x110mm"
+     },
+     "metafields": [
+      {
+       "key": "wheel_spec_hub_spacing",
+       "value": "15x110mm"
+      }
+     ]
+    },
+    {
+     "id": "51708023636275",
+     "full_id": "gid://shopify/ProductVariant/51708023636275",
+     "title": "32h / Black / 15x110mm",
+     "options": {
+      "Spoke Count": "32h",
+      "Color": "Black",
+      "Hub Spacing": "15x110mm"
+     },
+     "metafields": [
+      {
+       "key": "wheel_spec_hub_spacing",
+       "value": "15x110mm"
+      }
+     ]
+    },
+    {
+     "id": "68008584020275",
+     "full_id": "gid://shopify/ProductVariant/68008584020275",
+     "title": "24h / Black / 12x100mm",
+     "options": {
+      "Spoke Count": "24h",
+      "Color": "Black",
+      "Hub Spacing": "12x100mm"
+     },
+     "metafields": [
+      {
+       "key": "wheel_spec_hub_spacing",
+       "value": "12x100mm"
+      }
+     ]
+    },
+    {
+     "id": "68008584053043",
+     "full_id": "gid://shopify/ProductVariant/68008584053043",
+     "title": "28h / Black / 12x100mm",
+     "options": {
+      "Spoke Count": "28h",
+      "Color": "Black",
+      "Hub Spacing": "12x100mm"
+     },
+     "metafields": [
+      {
+       "key": "wheel_spec_hub_spacing",
+       "value": "12x100mm"
+      }
+     ]
+    },
+    {
+     "id": "68289296728371",
+     "full_id": "gid://shopify/ProductVariant/68289296728371",
+     "title": "24h / Black / 9x100mm QR",
+     "options": {
+      "Spoke Count": "24h",
+      "Color": "Black",
+      "Hub Spacing": "9x100mm QR"
+     },
+     "metafields": [
+      {
+       "key": "wheel_spec_hub_spacing",
+       "value": "9x100mm QR"
+      }
+     ]
+    },
+    {
+     "id": "68289296990515",
+     "full_id": "gid://shopify/ProductVariant/68289296990515",
+     "title": "28h / Black / 9x100mm QR",
+     "options": {
+      "Spoke Count": "28h",
+      "Color": "Black",
+      "Hub Spacing": "9x100mm QR"
+     },
+     "metafields": [
+      {
+       "key": "wheel_spec_hub_spacing",
+       "value": "9x100mm QR"
+      }
+     ]
+    },
+    {
+     "id": "68289297154355",
+     "full_id": "gid://shopify/ProductVariant/68289297154355",
+     "title": "24h / Black / 15x100mm",
+     "options": {
+      "Spoke Count": "24h",
+      "Color": "Black",
+      "Hub Spacing": "15x100mm"
+     },
+     "metafields": [
+      {
+       "key": "wheel_spec_hub_spacing",
+       "value": "15x100mm"
+      }
+     ]
+    },
+    {
+     "id": "68289297187123",
+     "full_id": "gid://shopify/ProductVariant/68289297187123",
+     "title": "28h / Black / 15x100mm",
+     "options": {
+      "Spoke Count": "28h",
+      "Color": "Black",
+      "Hub Spacing": "15x100mm"
+     },
+     "metafields": [
+      {
+       "key": "wheel_spec_hub_spacing",
+       "value": "15x100mm"
+      }
+     ]
+    }
+   ]
+  },
+  "9784138432819": {
+   "title": "DT Swiss 350 SP Front Hub - Centerlock 2021+",
+   "variants": [
+    {
+     "id": "51708028748083",
+     "full_id": "gid://shopify/ProductVariant/51708028748083",
+     "title": "28h / Black / 15x110mm",
+     "options": {
+      "Spoke Count": "28h",
+      "Color": "Black",
+      "Hub Spacing": "15x110mm"
+     },
+     "metafields": [
+      {
+       "key": "wheel_spec_hub_spacing",
+       "value": "15x110mm"
+      }
+     ]
+    },
+    {
+     "id": "68008633303347",
+     "full_id": "gid://shopify/ProductVariant/68008633303347",
+     "title": "24h / Black / 12x100mm",
+     "options": {
+      "Spoke Count": "24h",
+      "Color": "Black",
+      "Hub Spacing": "12x100mm"
+     },
+     "metafields": [
+      {
+       "key": "wheel_spec_hub_spacing",
+       "value": "12x100mm"
+      }
+     ]
+    },
+    {
+     "id": "68289297449267",
+     "full_id": "gid://shopify/ProductVariant/68289297449267",
+     "title": "24h / Black / 9x100mm QR",
+     "options": {
+      "Spoke Count": "24h",
+      "Color": "Black",
+      "Hub Spacing": "9x100mm QR"
+     },
+     "metafields": [
+      {
+       "key": "wheel_spec_hub_spacing",
+       "value": "9x100mm QR"
+      }
+     ]
+    },
+    {
+     "id": "68289297482035",
+     "full_id": "gid://shopify/ProductVariant/68289297482035",
+     "title": "24h / Black / 15x100mm",
+     "options": {
+      "Spoke Count": "24h",
+      "Color": "Black",
+      "Hub Spacing": "15x100mm"
+     },
+     "metafields": [
+      {
+       "key": "wheel_spec_hub_spacing",
+       "value": "15x100mm"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "rows": [
+  {
+   "shopify_product_id": 9784149180723,
+   "shopify_variant_id": 51708061843763,
+   "Title": "DT Swiss 180 EXP SP Rear Hub - Centerlock",
+   "Vendor": "DT Swiss",
+   "Option1 Name": "Spoke Count",
+   "Option1 Value": "24h",
+   "hub_spacing": "12x142mm"
+  },
+  {
+   "shopify_product_id": 9784149180723,
+   "shopify_variant_id": 68289295188275,
+   "Title": "DT Swiss 180 EXP SP Rear Hub - Centerlock",
+   "Vendor": "DT Swiss",
+   "Option1 Name": "Spoke Count",
+   "Option1 Value": "24h",
+   "hub_spacing": "10x135mm QR"
+  },
+  {
+   "shopify_product_id": 9784149180723,
+   "shopify_variant_id": 68008525660467,
+   "Title": "DT Swiss 180 EXP SP Rear Hub - Centerlock",
+   "Vendor": "DT Swiss",
+   "Option1 Name": "Spoke Count",
+   "Option1 Value": "28h",
+   "hub_spacing": "12x148mm (Boost)"
+  },
+  {
+   "shopify_product_id": 9784105828659,
+   "shopify_variant_id": 51707821556019,
+   "Title": "DT Swiss 240 EXP SP Rear Hub - Centerlock",
+   "Vendor": "DT Swiss",
+   "Option1 Name": "Spoke Count",
+   "Option1 Value": "28h",
+   "hub_spacing": "12x148mm (Boost)"
+  },
+  {
+   "shopify_product_id": 9784105828659,
+   "shopify_variant_id": 68008571601203,
+   "Title": "DT Swiss 240 EXP SP Rear Hub - Centerlock",
+   "Vendor": "DT Swiss",
+   "Option1 Name": "Spoke Count",
+   "Option1 Value": "24h",
+   "hub_spacing": "12x142mm"
+  },
+  {
+   "shopify_product_id": 9784105828659,
+   "shopify_variant_id": 68289296073011,
+   "Title": "DT Swiss 240 EXP SP Rear Hub - Centerlock",
+   "Vendor": "DT Swiss",
+   "Option1 Name": "Spoke Count",
+   "Option1 Value": "24h",
+   "hub_spacing": "10x135mm QR"
+  },
+  {
+   "shopify_product_id": 9784136892723,
+   "shopify_variant_id": 51708023144755,
+   "Title": "DT Swiss 350 Classic Flange Front Hub - Centerlock",
+   "Vendor": "DT Swiss",
+   "Option1 Name": "Spoke Count",
+   "Option1 Value": "28h",
+   "hub_spacing": "15x110mm"
+  },
+  {
+   "shopify_product_id": 9784136892723,
+   "shopify_variant_id": 51708023636275,
+   "Title": "DT Swiss 350 Classic Flange Front Hub - Centerlock",
+   "Vendor": "DT Swiss",
+   "Option1 Name": "Spoke Count",
+   "Option1 Value": "32h",
+   "hub_spacing": "15x110mm"
+  },
+  {
+   "shopify_product_id": 9784136892723,
+   "shopify_variant_id": 68008584020275,
+   "Title": "DT Swiss 350 Classic Flange Front Hub - Centerlock",
+   "Vendor": "DT Swiss",
+   "Option1 Name": "Spoke Count",
+   "Option1 Value": "24h",
+   "hub_spacing": "12x100mm"
+  },
+  {
+   "shopify_product_id": 9784136892723,
+   "shopify_variant_id": 68289296728371,
+   "Title": "DT Swiss 350 Classic Flange Front Hub - Centerlock",
+   "Vendor": "DT Swiss",
+   "Option1 Name": "Spoke Count",
+   "Option1 Value": "24h",
+   "hub_spacing": "9x100mm QR"
+  },
+  {
+   "shopify_product_id": 9784136892723,
+   "shopify_variant_id": 68289297154355,
+   "Title": "DT Swiss 350 Classic Flange Front Hub - Centerlock",
+   "Vendor": "DT Swiss",
+   "Option1 Name": "Spoke Count",
+   "Option1 Value": "24h",
+   "hub_spacing": "15x100mm"
+  },
+  {
+   "shopify_product_id": 9784136892723,
+   "shopify_variant_id": 68008584053043,
+   "Title": "DT Swiss 350 Classic Flange Front Hub - Centerlock",
+   "Vendor": "DT Swiss",
+   "Option1 Name": "Spoke Count",
+   "Option1 Value": "28h",
+   "hub_spacing": "12x100mm"
+  },
+  {
+   "shopify_product_id": 9784136892723,
+   "shopify_variant_id": 68289296990515,
+   "Title": "DT Swiss 350 Classic Flange Front Hub - Centerlock",
+   "Vendor": "DT Swiss",
+   "Option1 Name": "Spoke Count",
+   "Option1 Value": "28h",
+   "hub_spacing": "9x100mm QR"
+  },
+  {
+   "shopify_product_id": 9784136892723,
+   "shopify_variant_id": 68289297187123,
+   "Title": "DT Swiss 350 Classic Flange Front Hub - Centerlock",
+   "Vendor": "DT Swiss",
+   "Option1 Name": "Spoke Count",
+   "Option1 Value": "28h",
+   "hub_spacing": "15x100mm"
+  },
+  {
+   "shopify_product_id": 9784125522227,
+   "shopify_variant_id": 51707934572851,
+   "Title": "DT Swiss 350 Classic Flange Rear Hub - Centerlock 2021+",
+   "Vendor": "DT Swiss",
+   "Option1 Name": "Spoke Count",
+   "Option1 Value": "28h",
+   "hub_spacing": "12x148mm (Boost)"
+  },
+  {
+   "shopify_product_id": 9784125522227,
+   "shopify_variant_id": 51707934605619,
+   "Title": "DT Swiss 350 Classic Flange Rear Hub - Centerlock 2021+",
+   "Vendor": "DT Swiss",
+   "Option1 Name": "Spoke Count",
+   "Option1 Value": "32h",
+   "hub_spacing": "12x148mm (Boost)"
+  },
+  {
+   "shopify_product_id": 9784125522227,
+   "shopify_variant_id": 68008593555763,
+   "Title": "DT Swiss 350 Classic Flange Rear Hub - Centerlock 2021+",
+   "Vendor": "DT Swiss",
+   "Option1 Name": "Spoke Count",
+   "Option1 Value": "24h",
+   "hub_spacing": "12x142mm"
+  },
+  {
+   "shopify_product_id": 9784125522227,
+   "shopify_variant_id": 68289296433459,
+   "Title": "DT Swiss 350 Classic Flange Rear Hub - Centerlock 2021+",
+   "Vendor": "DT Swiss",
+   "Option1 Name": "Spoke Count",
+   "Option1 Value": "24h",
+   "hub_spacing": "10x135mm QR"
+  },
+  {
+   "shopify_product_id": 9784125522227,
+   "shopify_variant_id": 68008593588531,
+   "Title": "DT Swiss 350 Classic Flange Rear Hub - Centerlock 2021+",
+   "Vendor": "DT Swiss",
+   "Option1 Name": "Spoke Count",
+   "Option1 Value": "28h",
+   "hub_spacing": "12x142mm"
+  },
+  {
+   "shopify_product_id": 9784125522227,
+   "shopify_variant_id": 68289296695603,
+   "Title": "DT Swiss 350 Classic Flange Rear Hub - Centerlock 2021+",
+   "Vendor": "DT Swiss",
+   "Option1 Name": "Spoke Count",
+   "Option1 Value": "28h",
+   "hub_spacing": "10x135mm QR"
+  },
+  {
+   "shopify_product_id": 9784138432819,
+   "shopify_variant_id": 51708028748083,
+   "Title": "DT Swiss 350 SP Front Hub - Centerlock 2021+",
+   "Vendor": "DT Swiss",
+   "Option1 Name": "Spoke Count",
+   "Option1 Value": "28h",
+   "hub_spacing": "15x110mm"
+  },
+  {
+   "shopify_product_id": 9784138432819,
+   "shopify_variant_id": 68008633303347,
+   "Title": "DT Swiss 350 SP Front Hub - Centerlock 2021+",
+   "Vendor": "DT Swiss",
+   "Option1 Name": "Spoke Count",
+   "Option1 Value": "24h",
+   "hub_spacing": "12x100mm"
+  },
+  {
+   "shopify_product_id": 9784138432819,
+   "shopify_variant_id": 68289297449267,
+   "Title": "DT Swiss 350 SP Front Hub - Centerlock 2021+",
+   "Vendor": "DT Swiss",
+   "Option1 Name": "Spoke Count",
+   "Option1 Value": "24h",
+   "hub_spacing": "9x100mm QR"
+  },
+  {
+   "shopify_product_id": 9784138432819,
+   "shopify_variant_id": 68289297482035,
+   "Title": "DT Swiss 350 SP Front Hub - Centerlock 2021+",
+   "Vendor": "DT Swiss",
+   "Option1 Name": "Spoke Count",
+   "Option1 Value": "24h",
+   "hub_spacing": "15x100mm"
+  },
+  {
+   "shopify_product_id": 9784139972915,
+   "shopify_variant_id": 51708035072307,
+   "Title": "DT Swiss 350 SP Rear Hub - Centerlock 2021+",
+   "Vendor": "DT Swiss",
+   "Option1 Name": "Spoke Count",
+   "Option1 Value": "28h",
+   "hub_spacing": "12x148mm (Boost)"
+  },
+  {
+   "shopify_product_id": 9784139972915,
+   "shopify_variant_id": 68008639889715,
+   "Title": "DT Swiss 350 SP Rear Hub - Centerlock 2021+",
+   "Vendor": "DT Swiss",
+   "Option1 Name": "Spoke Count",
+   "Option1 Value": "24h",
+   "hub_spacing": "12x142mm"
+  },
+  {
+   "shopify_product_id": 9784139972915,
+   "shopify_variant_id": 68289296400691,
+   "Title": "DT Swiss 350 SP Rear Hub - Centerlock 2021+",
+   "Vendor": "DT Swiss",
+   "Option1 Name": "Spoke Count",
+   "Option1 Value": "24h",
+   "hub_spacing": "10x135mm QR"
+  }
+ ]
+}
