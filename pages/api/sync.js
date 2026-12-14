@@ -12,6 +12,7 @@ import { decideOwner, isOneOwnerVendor } from '../../lib/ownership';
 import { decideReviewFlag } from '../../lib/review-flag';
 import { createFailureTracker } from '../../lib/vendor-page-failures';
 import { guardAfterWatcher } from '../../lib/guard-trigger';
+import { runDailyCurrencyCheck, isScheduledFullRun } from '../../lib/currency-pricing-daily';
 import { compareAtForPriceWrite } from '../../lib/compare-at';
 import { isSelectiveSync } from '../../lib/auto-discovery';
 import { runAutoDiscovery } from '../../lib/auto-discovery-run';
@@ -1220,6 +1221,13 @@ const currentBtiFlag = variant.btiMonitor ? (variant.btiMonitor.value === 'true'
       await resend.emails.send({ from: 'Watcher <system@loamlabsusa.com>', to: process.env.REPORT_EMAIL, subject, html: `<div style="font-family:sans-serif;"><h2>Build availability guard</h2><ul>${lines.map((l) => `<li>${String(l).replace(/</g, '&lt;')}</li>`).join('')}</ul></div>` });
     } : null;
     await guardAfterWatcher({ env: process.env, supabase, sendEmail: guardMail, startedAtMs: handlerStartedAt });
+
+    // Currency Pricing daily check: rides on the scheduled full Watcher run (no new cron). It reads the exchange rate and store prices,
+    // refreshes its proposals and sends at most one email. It never writes to Shopify. Its own try/catch: it can never fail the Watcher run.
+    if (isScheduledFullRun(req, process.env, Date.now() - handlerStartedAt)) {
+      try { console.log('[CURRENCY PRICING]', JSON.stringify(await runDailyCurrencyCheck(process.env, fetch))); }
+      catch (ce) { console.error('[CURRENCY PRICING] daily check failed:', ce && ce.message); }
+    }
 
     res.status(200).json({ updated: updated.length, attention: attention.length, stock_changes: stockChanges.length });
   } catch (err) { 
