@@ -3,7 +3,7 @@ import { Resend } from 'resend';
 import { createSupabaseSocialStore } from '../../lib/social-store';
 import { savePost, movePost, duplicatePost, deletePost, publishDue, createMockPublisher } from '../../lib/social-run';
 import { LIMITS, TYPES, PLATFORMS, LATE_MINUTES } from '../../lib/social';
-import { cleanListing, nasWork, applyPrepared, cleanupPlan, pickable, nasAgeMinutes, ACTIVE, jobVersion, workCopyPlan, applyWorkCopy } from '../../lib/social-nas';
+import { cleanListing, nasWork, applyPrepared, cleanupPlan, discardPlan, pickable, nasAgeMinutes, ACTIVE, jobVersion, workCopyPlan, applyWorkCopy } from '../../lib/social-nas';
 import { cleanSavedLooks } from '../../lib/social-edit';
 import { asciiName, STORAGE_MAX_BYTES } from '../../lib/social-prep';
 import { connect, publicMeta, tokenCare, createMetaPublisher } from '../../lib/social-meta';
@@ -12,7 +12,7 @@ export const config = { maxDuration: 60 };   // publishing a post can take sever
 
 // /api/social   (dashboard password; the clock call "tick" also accepts the cron secret)
 //   GET  ?from=ISO&to=ISO      posts in that range plus drafts without a time, the caption snippets, the limits
-//   POST { action }            save | move | duplicate | delete | snippets | looks (saved photo looks) | nas_want (ask for editing copies) | upload_url | tick
+//   POST { action }            save | move | duplicate | delete | snippets | looks (saved photo looks) | nas_want (ask for editing copies) | upload_url | discard_uploads (files of a window closed without saving) | tick
 //   POST from the NAS job (cron secret): tick | nas_sync (folder list in, work list out) | nas_upload_url | nas_prepared | nas_work_done (an editing copy)
 //   POST (dashboard only): meta_connect | meta_dry | meta_live
 // The publisher is the MOCK until Instagram is connected AND Jerry switched "live" on. Tokens stay on the server.
@@ -84,6 +84,13 @@ export default async function handler(req, res) {
                 if (error) out = { ok: false, error: /not found/i.test(error.message) ? 'The file bucket does not exist yet. Run SOCIAL_TABLES.sql once in Supabase.' : 'Could not prepare the upload: ' + String(error.message).slice(0, 120) };
                 else out = { ok: true, uploadUrl: data.signedUrl, publicUrl: supabase.storage.from(BUCKET).getPublicUrl(path).data.publicUrl, path };
             }
+        }
+        else if (action === 'discard_uploads') {
+            // the post window was closed without saving: remove what it had uploaded, unless a saved post uses it
+            const prefix = supabase.storage.from(BUCKET).getPublicUrl('').data.publicUrl.replace(/\/?$/, '/');
+            const paths = discardPlan(await store.list({}), body.urls, prefix);
+            const { error } = paths.length ? await supabase.storage.from(BUCKET).remove(paths) : { error: null };
+            out = error ? { ok: false, error: 'Could not remove the unused files: ' + String(error.message).slice(0, 120) } : { ok: true, removed: paths.length };
         }
         else if (action === 'tick') {
             const mail = process.env.RESEND_API_KEY && process.env.REPORT_EMAIL
