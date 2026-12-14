@@ -3,7 +3,8 @@ import { Resend } from 'resend';
 import { createSupabaseSocialStore } from '../../lib/social-store';
 import { savePost, movePost, duplicatePost, deletePost, publishDue, createMockPublisher } from '../../lib/social-run';
 import { LIMITS, TYPES, PLATFORMS, LATE_MINUTES } from '../../lib/social';
-import { cleanListing, nasWork, applyPrepared, cleanupPlan, pickable, nasAgeMinutes, ACTIVE } from '../../lib/social-nas';
+import { cleanListing, nasWork, applyPrepared, cleanupPlan, pickable, nasAgeMinutes, ACTIVE, jobVersion, workCopyPlan, applyWorkCopy } from '../../lib/social-nas';
+import { cleanSavedLooks } from '../../lib/social-edit';
 import { asciiName, STORAGE_MAX_BYTES } from '../../lib/social-prep';
 import { connect, publicMeta, tokenCare, createMetaPublisher } from '../../lib/social-meta';
 
@@ -11,8 +12,8 @@ export const config = { maxDuration: 60 };   // publishing a post can take sever
 
 // /api/social   (dashboard password; the clock call "tick" also accepts the cron secret)
 //   GET  ?from=ISO&to=ISO      posts in that range plus drafts without a time, the caption snippets, the limits
-//   POST { action }            save | move | duplicate | delete | snippets | upload_url | tick
-//   POST from the NAS job (cron secret): tick | nas_sync (folder list in, work list out) | nas_upload_url | nas_prepared
+//   POST { action }            save | move | duplicate | delete | snippets | looks (saved photo looks) | nas_want (ask for editing copies) | upload_url | tick
+//   POST from the NAS job (cron secret): tick | nas_sync (folder list in, work list out) | nas_upload_url | nas_prepared | nas_work_done (an editing copy)
 //   POST (dashboard only): meta_connect | meta_dry | meta_live
 // The publisher is the MOCK until Instagram is connected AND Jerry switched "live" on. Tokens stay on the server.
 const BUCKET = 'social-media';
@@ -38,13 +39,13 @@ export default async function handler(req, res) {
             const snippets = await store.kvGet('snippets', []);
             const listing = await store.kvGet('nas_folder', null);
             const pick = pickable(listing);
-            const nas = { seen: !!listing, ageMinutes: nasAgeMinutes(listing, now), files: pick.files, raw: pick.raw, used: pick.used, ffmpeg: !!(listing && listing.ffmpeg) };
-            return res.status(200).json({ posts, snippets, nas, meta: publicMeta(meta), tokenInVercel: !!process.env.META_USER_TOKEN, missingTable: store.missingTable, publisher: publisher.name, limits: LIMITS, types: TYPES, platforms: PLATFORMS, lateMinutes: LATE_MINUTES, maxUploadBytes: MAX_UPLOAD_BYTES });
+            const nas = { seen: !!listing, ageMinutes: nasAgeMinutes(listing, now), files: pick.files, raw: pick.raw, used: pick.used, ffmpeg: !!(listing && listing.ffmpeg), jobVersion: jobVersion(listing), work: await store.kvGet('nas_work', {}) };
+            return res.status(200).json({ posts, snippets, looks: cleanSavedLooks(await store.kvGet('looks', [])), nas, meta: publicMeta(meta), tokenInVercel: !!process.env.META_USER_TOKEN, missingTable: store.missingTable, publisher: publisher.name, limits: LIMITS, types: TYPES, platforms: PLATFORMS, lateMinutes: LATE_MINUTES, maxUploadBytes: MAX_UPLOAD_BYTES });
         }
         if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
         const body = req.body || {};
         const action = String(body.action || '');
-        const NAS_ACTIONS = ['tick', 'nas_sync', 'nas_upload_url', 'nas_prepared'];
+        const NAS_ACTIONS = ['tick', 'nas_sync', 'nas_upload_url', 'nas_prepared', 'nas_work_done'];
         if (!okDash && !NAS_ACTIONS.includes(action)) return res.status(403).json({ error: 'The NAS job may only run the clock and report its files.' });
         await store.kvGet('snippets', []);   // finds out whether the tables exist
         if (store.missingTable) return res.status(409).json({ error: 'The storage tables do not exist yet. Run SOCIAL_TABLES.sql once in Supabase (SQL Editor).' });
@@ -58,6 +59,19 @@ export default async function handler(req, res) {
             const list = (Array.isArray(body.snippets) ? body.snippets : []).slice(0, 40).map((s) => ({ name: String(s.name || '').slice(0, 60), text: String(s.text || '').slice(0, 2200) })).filter((s) => s.name && s.text);
             await store.kvSet('snippets', list);
             out = { ok: true, snippets: list };
+        }
+        else if (action === 'looks') {
+            // Jerry's own saved photo looks (slider settings under a name; never a crop)
+            const list = cleanSavedLooks(body.looks);
+            await store.kvSet('looks', list);
+            out = { ok: true, looks: list };
+        }
+        else if (action === 'nas_want') {
+            // the photo editor asks for the editing copy of NAS pictures; the NAS job makes them on its next round
+            const want = await store.kvGet('nas_want', {}), work = await store.kvGet('nas_work', {});
+            for (const f of (Array.isArray(body.files) ? body.files : []).slice(0, 20).map((x) => String(x).slice(0, 300))) if (f && !/[\\/]/.test(f) && !(work[f] && work[f].url)) { want[f] = now.toISOString(); delete work[f]; }
+            await store.kvSet('nas_want', want); await store.kvSet('nas_work', work);
+            out = { ok: true, work };
         }
         else if (action === 'upload_url') {
             // a one-time address the browser sends the file to directly (files never pass through this function)
@@ -91,11 +105,18 @@ export default async function handler(req, res) {
             out = { ok: true, posted: r.posted.length, failed: r.failed.length, missed: r.missed.length, waiting: r.waiting, notReady: r.notReady || 0, emailed: r.emailed, publisher: r.publisher, cleaned };
         }
         else if (action === 'nas_sync') {
-            await store.kvSet('nas_folder', cleanListing(body.listing || {}, now));
-            out = { ok: true, ...nasWork(await store.list({})) };
+            const listing = cleanListing(body.listing || {}, now);
+            await store.kvSet('nas_folder', listing);
+            const all = await store.list({});
+            const want0 = await store.kvGet('nas_want', {}), work0 = await store.kvGet('nas_work', {});
+            const plan = workCopyPlan(want0, work0, listing, all, now);
+            if (JSON.stringify(plan.want) !== JSON.stringify(want0)) await store.kvSet('nas_want', plan.want);   // written only when something changed (this runs every minute)
+            if (JSON.stringify(plan.work) !== JSON.stringify(work0)) await store.kvSet('nas_work', plan.work);
+            if (plan.removed.length) { try { const prefix = supabase.storage.from(BUCKET).getPublicUrl('').data.publicUrl.replace(/\/?$/, '/'); await supabase.storage.from(BUCKET).remove(plan.removed.filter((u) => u.startsWith(prefix)).map((u) => decodeURIComponent(u.slice(prefix.length)))); } catch (re) { /* an old editing copy that stays is harmless */ } }
+            out = { ok: true, ...nasWork(all, { jobVersion: jobVersion(listing) }), workCopies: plan.make };
         }
         else if (action === 'nas_upload_url') {
-            const purpose = body.purpose === 'thumb' ? 'thumbs' : 'prepared';
+            const purpose = body.purpose === 'thumb' ? 'thumbs' : body.purpose === 'work' ? 'work' : 'prepared';
             if ((Number(body.size) || 0) > STORAGE_MAX_BYTES) out = { ok: false, error: 'The file is over the 50 MB storage limit.' };
             else {
                 const path = `nas/${purpose}/${now.toISOString().slice(0, 10)}/${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}-${asciiName(body.name)}`;
@@ -111,6 +132,11 @@ export default async function handler(req, res) {
                 if (!data) out = { ok: true, ignored: 'the post no longer uses this file' };
                 else out = (await store.update(p.id, { data }, p.status)) ? { ok: true } : { ok: true, ignored: 'the post changed in the meantime; it is prepared again on the next round' };
             }
+        }
+        else if (action === 'nas_work_done') {
+            const next = applyWorkCopy(await store.kvGet('nas_want', {}), await store.kvGet('nas_work', {}), body, now);
+            await store.kvSet('nas_want', next.want); await store.kvSet('nas_work', next.work);
+            out = { ok: true };
         }
         else if (action === 'meta_connect') {
             const c = await connect({ fetchImpl: fetch, userToken: process.env.META_USER_TOKEN, now });

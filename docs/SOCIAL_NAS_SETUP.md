@@ -53,3 +53,10 @@ If the NAS or this job is off for more than 60 minutes past a post's time, that 
 | a file name with `cannot go back` or `already in Used` | two files have the same name in Social and Used; rename one |
 
 To update the job after a new pull request is merged: stop and start the project.
+
+## The photo editor and the NAS job
+- A photo can be edited in the post screen (**Edit photo**): crop, turn, light, colour, detail and looks. Only the settings are stored with the post. The file in the Social folder is never changed.
+- For a picture from the Social folder the job does two things. It makes a smaller **editing copy** (about 2600 px) the first time the picture is picked or opened in the editor, which takes up to a minute. And it makes the **post-ready copy from the original** with the saved settings, using the same picture code as the preview in the browser (`lib/social-edit.js`), so the preview and the posted picture match.
+- A picture added from the PC is finished in the browser instead: the post-ready picture is made from the uploaded original and stored next to it.
+- A post never goes out with an unedited or older picture: it waits for the copy made with the present settings, and becomes Missed if that copy is not there in time.
+- The job must be the version that knows the editor (its log line says `editing copies`). **After the photo editor pull request is merged, stop and start the project once.** Until then an edited photo from the folder stays waiting, and the post screen says so.

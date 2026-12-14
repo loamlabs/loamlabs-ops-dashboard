@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { ChevronLeft, ChevronRight, Plus, X, Trash2, RefreshCcw, AlertTriangle } from 'lucide-react';
-import { TYPES, LIMITS, analyzeCaption, scheduleProblems, easternParts, easternToIso, easternLabel } from '../../lib/social';
+import { TYPES, LIMITS, analyzeCaption, scheduleProblems, mediaReady, easternParts, easternToIso, easternLabel } from '../../lib/social';
+import { withTone, editKey } from '../../lib/social-edit';
+import SocialPhotoEditor, { saveEditedUpload, nasEditPatch } from './SocialPhotoEditor';
 
 // Social tab: a calendar of scheduled posts (Instagram first). Stage 1: the publisher is a MOCK, nothing is sent to Instagram.
 const btn = 'px-4 py-2 rounded-xl font-black uppercase italic text-[10px] border transition-all disabled:opacity-40';
@@ -27,6 +29,7 @@ export default function Social({ getAuth }) {
   const [edit, setEdit] = useState(null);                   // the post being edited
   const [dragOver, setDragOver] = useState('');
   const [picker, setPicker] = useState(null);               // null = closed, otherwise the set of picked file names
+  const [photoEdit, setPhotoEdit] = useState(null);         // the id of the photo open in the photo editor
   const fileInput = useRef(null);
 
   const range = useMemo(() => {
@@ -89,6 +92,23 @@ export default function Social({ getAuth }) {
       } catch (e) { setNote({ kind: 'bad', text: `"${file.name}" could not be uploaded: ${e.message}` }); }
       finally { setBusy(''); }
     }
+  };
+  // the photo editor is done: `patch` goes on the edited photo; `tone` (when "apply to all photos" was ticked) goes on every other photo of the post, each keeping its own crop
+  const photoEdited = async (id, patch, tone) => {
+    const type = edit.data.type, others = tone ? edit.data.media.filter((m) => m.kind === 'image' && m.id !== id) : [];
+    const put = (mid, p) => setEdit((e) => (e ? { ...e, data: { ...e.data, media: e.data.media.map((m) => (m.id === mid ? { ...m, ...p } : m)) } } : e));
+    if (patch) put(id, patch);
+    setPhotoEdit(null);
+    if (!others.length) return;
+    setBusy('editall'); setNote(null);
+    try {
+      for (const m of others) {
+        const next = withTone(m.edit, tone);
+        if (editKey(next) === editKey(m.edit)) continue;
+        put(m.id, m.source === 'nas' ? nasEditPatch(m, next, type) : await saveEditedUpload({ media: m, edit: next, postType: type, api }));
+      }
+      setNote({ kind: 'ok', text: `The look was applied to all ${others.length + 1} photos. Each photo kept its own crop. Save the post to keep it.` });
+    } finally { setBusy(''); }
   };
   const moveMedia = (i, by) => setEdit((e) => { const m = [...e.data.media]; const j = i + by; if (j < 0 || j >= m.length) return e; [m[i], m[j]] = [m[j], m[i]]; return { ...e, data: { ...e.data, media: m } }; });
 
@@ -195,11 +215,17 @@ export default function Social({ getAuth }) {
                   </div>); })}
               </div>
               <div className="mt-4 flex gap-2">
-                <button disabled={picker.size === 0} onClick={() => { const add = nas.files.filter((f) => picker.has(f.name)).map((f) => ({ id: 'm' + Math.random().toString(36).slice(2, 10), kind: f.kind, name: f.name, url: '', thumb: f.thumb, alt: '', source: 'nas', nasFile: f.name, bytes: f.bytes, prepared: false, note: '' })); setData({ media: [...edit.data.media, ...add] }); setPicker(null); }} className={`${btn} bg-blue-600 text-white border-blue-600`}>Add {picker.size || ''} to the post</button>
+                <button disabled={picker.size === 0} onClick={() => { const add = nas.files.filter((f) => picker.has(f.name)).map((f) => ({ id: 'm' + Math.random().toString(36).slice(2, 10), kind: f.kind, name: f.name, url: '', thumb: f.thumb, alt: '', source: 'nas', nasFile: f.name, bytes: f.bytes, prepared: false, note: '' })); setData({ media: [...edit.data.media, ...add] }); setPicker(null); const pics = add.filter((a) => a.kind === 'image').map((a) => a.nasFile); if (pics.length) api({ action: 'nas_want', files: pics }).catch(() => {}); }} className={`${btn} bg-blue-600 text-white border-blue-600`}>Add {picker.size || ''} to the post</button>
                 <button onClick={() => setPicker(null)} className={`${btn} bg-white text-zinc-600 border-zinc-300`}>Cancel</button>
               </div></>); })()}
           </div>
         </div>
+      )}
+
+      {edit && photoEdit && edit.data.media.some((m) => m.id === photoEdit) && (
+        <SocialPhotoEditor key={photoEdit} media={edit.data.media.find((m) => m.id === photoEdit)} postType={edit.data.type} photoCount={edit.data.media.filter((m) => m.kind === 'image').length} api={api}
+          looks={(info && info.looks) || []} onLooks={(l) => setInfo((x) => ({ ...x, looks: l }))} nasJobVersion={info && info.nas && info.nas.seen ? info.nas.jobVersion : 2}
+          onDone={(patch, tone) => photoEdited(photoEdit, patch, tone)} onClose={() => setPhotoEdit(null)} />
       )}
 
       {edit && (
@@ -231,15 +257,20 @@ export default function Social({ getAuth }) {
                   <input ref={fileInput} type="file" multiple accept="image/*,video/*" className="hidden" onChange={(e) => { addFiles([...e.target.files]); e.target.value = ''; }} />
                 </span></div>
               <div onDragOver={(ev) => ev.preventDefault()} onDrop={(ev) => { ev.preventDefault(); if (!readOnly) addFiles([...ev.dataTransfer.files]); }} className="mt-2 p-3 rounded-xl border-2 border-dashed border-zinc-300 min-h-[84px]">
-                {edit.data.media.length === 0 && <div className="text-zinc-400 text-xs font-bold text-center py-4">{busy === 'upload' ? 'Uploading...' : 'Drag pictures or a video here from this PC (up to 50 MB each)'}</div>}
+                {edit.data.media.length === 0 && <div className="text-zinc-400 text-xs font-bold text-center py-4">{busy === 'upload' ? 'Uploading...' : busy === 'editall' ? 'Applying the look to all photos...' : 'Drag pictures or a video here from this PC (up to 50 MB each)'}</div>}
                 {edit.data.media.map((m, i) => (
                   <div key={m.id} className="flex items-start gap-3 py-2 border-b border-zinc-100 last:border-0">
-                    {m.thumb ? <img src={m.thumb} alt="" className="w-16 h-16 object-cover rounded-lg border border-zinc-200" /> : <div className="w-16 h-16 rounded-lg bg-zinc-900 text-white text-[9px] font-black flex items-center justify-center">{m.kind === 'video' ? 'VIDEO' : 'FILE'}</div>}
+                    <div className="relative shrink-0">
+                      {m.thumb ? <img src={m.thumb} alt="" className="w-16 h-16 object-cover rounded-lg border border-zinc-200" /> : <div className="w-16 h-16 rounded-lg bg-zinc-900 text-white text-[9px] font-black flex items-center justify-center">{m.kind === 'video' ? 'VIDEO' : 'FILE'}</div>}
+                      {m.edit && <span data-edited-mark="1" title="This photo has edits from the photo editor. The original file is unchanged." className="absolute -bottom-1 -right-1 px-1 rounded bg-amber-400 text-black text-[8px] font-black uppercase border border-white">edited</span>}
+                    </div>
                     <div className="flex-grow">
                       <div className="text-xs font-bold text-zinc-800">{m.name} <span className="text-zinc-400 font-normal">{m.bytes ? (m.bytes / 1048576).toFixed(1) + ' MB' : ''}</span></div>
-                      {m.source === 'nas' && !m.prepared && !(m.note || '').startsWith('PREP FAILED') && <div className="text-[11px] text-amber-700 font-bold">From the NAS folder. The NAS job moves it to Used and makes the post-ready copy within a minute or two of saving.</div>}
-                      {m.source === 'nas' && m.prepared && <div className="text-[11px] text-green-700 font-bold">Post-ready copy made{m.width ? ` (${m.width} x ${m.height})` : ''}.</div>}
+                      {m.source === 'nas' && !mediaReady(m) && !(m.note || '').startsWith('PREP FAILED') && <div className="text-[11px] text-amber-700 font-bold">{m.edit ? 'From the NAS folder, edited. The NAS job makes the post-ready copy from the original with your edits within a minute or two of saving.' : 'From the NAS folder. The NAS job moves it to Used and makes the post-ready copy within a minute or two of saving.'}{m.edit && info && info.nas && info.nas.seen && info.nas.jobVersion < 2 ? <span className="text-red-600"> The NAS job must be restarted once first (Docker app, Project, social, Stop, then Start).</span> : null}</div>}
+                      {m.source === 'nas' && mediaReady(m) && <div className="text-[11px] text-green-700 font-bold">Post-ready copy made{m.edit ? ' with your edits' : ''}{m.width ? ` (${m.width} x ${m.height})` : ''}.</div>}
+                      {m.source !== 'nas' && m.edit && mediaReady(m) && <div className="text-[11px] text-green-700 font-bold">Post-ready picture made with your edits{m.width ? ` (${m.width} x ${m.height})` : ''}.</div>}
                       {m.note && <div className="text-[11px] text-red-600 font-bold">{m.note}</div>}
+                      {m.kind === 'image' && !readOnly && (m.source === 'nas' || m.url || m.original) && <button data-edit-photo={m.id} disabled={!!busy} onClick={() => setPhotoEdit(m.id)} className="mt-1 mr-2 px-2 py-1 rounded-lg border border-zinc-300 text-[10px] font-black uppercase text-zinc-700 hover:bg-zinc-100">Edit photo</button>}
                       {m.kind === 'image' && edit.data.type !== 'story' && <input disabled={readOnly} value={m.alt} maxLength={LIMITS.altChars} onChange={(e) => setData({ media: edit.data.media.map((x) => (x.id === m.id ? { ...x, alt: e.target.value } : x)) })} placeholder="Alt text (describes the picture for people who cannot see it)" className="mt-1 w-full p-1.5 rounded border border-zinc-300 text-xs" />}
                     </div>
                     {!readOnly && <div className="flex flex-col gap-1 text-[10px]">
