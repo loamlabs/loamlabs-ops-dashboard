@@ -1,0 +1,32 @@
+# Social job (the clock and the photo / video prep of the dashboard's Social tab). Paste this whole file into the UGOS Docker "Project" editor.
+# See docs/SOCIAL_NAS_SETUP.md. Type your own value where it says TYPE_HERE (only on the NAS, never in a synced folder, never in chat).
+# Change the two /volume1/... lines to your real folders: the left side of the first is your Social folder.
+services:
+  social-job:
+    image: node:22-slim
+    container_name: social-job
+    restart: unless-stopped
+    working_dir: /
+    environment:
+      TZ: "America/New_York"
+      # where the job code comes from (GitHub, public). Stop + Start the project to pull the newest code.
+      REPO_REF: "main"
+      DASHBOARD_URL: "https://loamlabs-ops-dashboard.vercel.app"
+      SOCIAL_DIR: "/social"
+      DATA_DIR: "/data"
+      # --- type this yourself: the dashboard's clock secret (the same value as CRON_SECRET in Vercel) ---
+      SOCIAL_SECRET: "TYPE_HERE"
+    volumes:
+      - /volume1/Photos/Social:/social        # CHANGE the left side to the full path of your Social folder
+      - /volume1/docker/social/data:/data     # the job's own notes and log
+    command:
+      - bash
+      - -c
+      - |
+        export DEBIAN_FRONTEND=noninteractive
+        apt-get update -qq >/dev/null 2>&1 && apt-get install -y -qq git ca-certificates tzdata ffmpeg >/dev/null 2>&1 || echo "WARNING: could not install the tools (git, ffmpeg). Check the NAS internet connection."
+        rm -rf /app && git clone --quiet --depth 1 --branch "$$REPO_REF" https://github.com/loamlabs/loamlabs-ops-dashboard.git /app || { echo "FAILED: could not download the code from GitHub"; sleep 300; exit 1; }
+        mkdir -p /job && cd /job && echo '{"name":"social-job","private":true}' > package.json && npm install --silent --no-audit --no-fund sharp@0.33.5 >/dev/null 2>&1 || echo "WARNING: the picture tool (sharp) did not install"
+        export NODE_PATH=/job/node_modules
+        (cd /app && git log -1 --format='%h %s') > /data/code_version.txt 2>/dev/null
+        exec node /app/lib/social-nas-job.js

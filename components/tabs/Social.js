@@ -5,10 +5,10 @@ import { TYPES, LIMITS, analyzeCaption, scheduleProblems, easternParts, easternT
 // Social tab: a calendar of scheduled posts (Instagram first). Stage 1: the publisher is a MOCK, nothing is sent to Instagram.
 const btn = 'px-4 py-2 rounded-xl font-black uppercase italic text-[10px] border transition-all disabled:opacity-40';
 const STATUS_STYLE = {
-  draft: 'bg-zinc-100 text-zinc-600 border-zinc-300', scheduled: 'bg-blue-100 text-blue-800 border-blue-300', publishing: 'bg-amber-100 text-amber-800 border-amber-300',
+  draft: 'bg-zinc-100 text-zinc-600 border-zinc-300', scheduled: 'bg-blue-100 text-blue-800 border-blue-300', publishing: 'bg-amber-100 text-amber-800 border-amber-300', confirming: 'bg-amber-100 text-amber-800 border-amber-300',
   posted: 'bg-green-100 text-green-800 border-green-300', failed: 'bg-red-600 text-white border-red-700', missed: 'bg-red-100 text-red-800 border-red-400',
 };
-const STATUS_LABEL = { draft: 'Draft', scheduled: 'Scheduled', publishing: 'Going out', posted: 'Posted', failed: 'Failed', missed: 'Missed' };
+const STATUS_LABEL = { draft: 'Draft', scheduled: 'Scheduled', publishing: 'Going out', confirming: 'Going out', posted: 'Posted', failed: 'Failed', missed: 'Missed' };
 const pad = (n) => String(n).padStart(2, '0');
 const dayStr = (y, m, d) => `${y}-${pad(m)}-${pad(d)}`;
 const addDays = (s, n) => { const [y, m, d] = s.split('-').map(Number); const t = new Date(Date.UTC(y, m - 1, d + n)); return dayStr(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate()); };
@@ -26,6 +26,7 @@ export default function Social({ getAuth }) {
   const [busy, setBusy] = useState('');
   const [edit, setEdit] = useState(null);                   // the post being edited
   const [dragOver, setDragOver] = useState('');
+  const [picker, setPicker] = useState(null);               // null = closed, otherwise the set of picked file names
   const fileInput = useRef(null);
 
   const range = useMemo(() => {
@@ -131,7 +132,19 @@ export default function Social({ getAuth }) {
       </div>
 
       {info && info.missingTable && <div className="mb-4 p-4 rounded-xl bg-red-600 text-white font-bold text-sm">The storage tables do not exist yet. Run SOCIAL_TABLES.sql once in Supabase (SQL Editor), then reload this page.</div>}
-      {info && info.publisher === 'mock' && <div className="mb-4 p-3 rounded-xl bg-amber-100 text-amber-900 font-bold text-xs flex flex-wrap items-center gap-3"><AlertTriangle size={14} /> TEST MODE: nothing is sent to Instagram or Facebook yet. A scheduled post is only marked Posted here. The clock that runs every minute comes with the NAS job.
+      {info && info.meta && (
+        <div className="mb-4 p-3 rounded-xl bg-white border border-zinc-200 text-xs text-zinc-700 flex flex-wrap items-center gap-3">
+          <b>Instagram:</b>
+          {info.meta.connected ? <span>connected as <b>@{info.meta.igUsername || info.meta.igUserId}</b> (Page: {info.meta.pageName}){info.meta.lastCheckOk === false ? <span className="text-red-600 font-bold"> · connection problem: {info.meta.lastCheckError}</span> : ''}{info.meta.dataAccessExpiresAt ? ` · Meta asks for a fresh login by ${easternLabel(info.meta.dataAccessExpiresAt).split(', ').slice(0, 2).join(', ')}` : ''}{!info.meta.canFacebook ? ' · no Page posting permission' : ''}{!info.meta.canComment ? ' · no comment permission' : ''}</span>
+            : <span>{info.tokenInVercel ? 'not connected yet. The token is in Vercel: press Connect.' : 'not connected. Add META_USER_TOKEN in Vercel first (see the Stage 3 walk-through), redeploy, then press Connect.'}</span>}
+          <button disabled={!!busy || !info.tokenInVercel} onClick={() => act('connect', { action: 'meta_connect' }, (d) => `Connected to @${d.meta.igUsername || d.meta.igUserId} (Page: ${d.meta.pageName}). Still in test mode: nothing is published until you switch to live.`)} className={`${btn} bg-white text-zinc-700 border-zinc-300`}>{info.meta.connected ? 'Connect again' : 'Connect'}</button>
+          {info.meta.connected && <button disabled={!!busy} onClick={() => act('dry', { action: 'meta_dry' }, (d) => `Dry test OK, NOTHING was published. Instagram accepted "${d.picture}" as an unpublished container (${d.dry.containerStatus}). Posts used in the last 24 hours: ${d.dry.limit.used} of ${d.dry.limit.total}.`)} className={`${btn} bg-white text-zinc-700 border-zinc-300`}>Dry test (publishes nothing)</button>}
+          {info.meta.connected && (info.meta.live
+            ? <button disabled={!!busy} onClick={() => act('live', { action: 'meta_live', on: false }, 'Back in test mode: nothing is sent to Instagram.')} className={`${btn} bg-green-600 text-white border-green-600`}>LIVE: posts really go out (click for test mode)</button>
+            : <button disabled={!!busy} onClick={() => { if (window.confirm('Switch to LIVE? From now on every Scheduled post is really published to Instagram at its time.')) act('live', { action: 'meta_live', on: true }, 'LIVE: scheduled posts are now really published to Instagram.'); }} className={`${btn} bg-white text-red-600 border-red-300`}>Go live</button>)}
+        </div>
+      )}
+      {info && info.publisher === 'mock' && <div className="mb-4 p-3 rounded-xl bg-amber-100 text-amber-900 font-bold text-xs flex flex-wrap items-center gap-3"><AlertTriangle size={14} /> TEST MODE: nothing is sent to Instagram or Facebook yet. {info.meta && info.meta.connected ? 'Instagram is connected but not live.' : ''} A scheduled post is only marked Posted here.{info.nas && info.nas.seen ? (info.nas.ageMinutes > 5 ? ` The NAS job last reported ${info.nas.ageMinutes} minutes ago: the clock may be stopped.` : ' The NAS job is running (the clock ticks every minute).') : ' The NAS job is not installed yet, so nothing goes out by itself.'}
         <button disabled={!!busy} onClick={() => act('tick', { action: 'tick' }, (d) => `Clock step done: ${d.posted} posted (test), ${d.failed} failed, ${d.missed} missed, ${d.waiting} still going out.${d.emailed ? ' An email was sent.' : ''}`)} className={`${btn} bg-white text-amber-900 border-amber-300 flex items-center gap-1`}><RefreshCcw size={12} className={busy === 'tick' ? 'animate-spin' : ''} /> Run due posts now</button></div>}
       {note && !edit && <div className={`mb-4 p-3 rounded-xl font-bold text-sm ${note.kind === 'ok' ? 'bg-green-100 text-green-900' : 'bg-red-100 text-red-800'}`}>{note.text}</div>}
 
@@ -140,7 +153,7 @@ export default function Social({ getAuth }) {
         <div className="font-black text-lg text-zinc-900 min-w-[220px] text-center">{title}</div>
         <button onClick={() => step(1)} className={`${btn} bg-white border-zinc-300`}><ChevronRight size={14} /></button>
         <button onClick={() => setAnchor(today)} className={`${btn} bg-white text-zinc-600 border-zinc-300`}>Today</button>
-        <div className="flex flex-wrap gap-2 ml-auto">{Object.keys(STATUS_LABEL).filter((s) => s !== 'publishing').map((s) => <span key={s} className={`px-2 py-0.5 rounded border text-[9px] font-black uppercase ${STATUS_STYLE[s]}`}>{STATUS_LABEL[s]}</span>)}</div>
+        <div className="flex flex-wrap gap-2 ml-auto">{Object.keys(STATUS_LABEL).filter((s) => s !== 'publishing' && s !== 'confirming').map((s) => <span key={s} className={`px-2 py-0.5 rounded border text-[9px] font-black uppercase ${STATUS_STYLE[s]}`}>{STATUS_LABEL[s]}</span>)}</div>
       </div>
 
       {view !== 'list' ? (
@@ -164,6 +177,30 @@ export default function Social({ getAuth }) {
       )}
 
       {unscheduled.length > 0 && <div className="mt-4 p-3 bg-white rounded-2xl border border-zinc-200"><div className="text-[10px] font-black uppercase text-zinc-400 mb-2">Drafts without a day (drag one onto a day)</div><div className="flex flex-wrap gap-2">{unscheduled.map((p) => <div key={p.id} className="w-56">{chip(p)}</div>)}</div></div>}
+
+      {edit && picker && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-start justify-center overflow-auto p-6" onClick={() => setPicker(null)}>
+          <div className="bg-white rounded-2xl w-full max-w-4xl p-6" onClick={(ev) => ev.stopPropagation()}>
+            <div className="flex items-center justify-between mb-3"><div className="font-black text-xl text-zinc-900">NAS Social folder</div><button onClick={() => setPicker(null)} className="text-zinc-400"><X size={20} /></button></div>
+            {(() => { const nas = (info && info.nas) || { seen: false, files: [] }; const taken = new Set(edit.data.media.filter((m) => m.source === 'nas').map((m) => m.nasFile)); const files = nas.files.filter((f) => !taken.has(f.name)); return (<>
+              {!nas.seen && <div className="p-3 rounded-xl bg-red-100 text-red-800 text-xs font-bold">The NAS job has not reported yet. Install it first (docs/SOCIAL_NAS_SETUP.md).</div>}
+              {nas.seen && nas.ageMinutes > 5 && <div className="mb-3 p-3 rounded-xl bg-red-100 text-red-800 text-xs font-bold">The NAS job last reported {nas.ageMinutes} minutes ago. It may be stopped: this list can be out of date, and posts will not go out.</div>}
+              {nas.seen && <div className="text-[11px] text-zinc-500 mb-3">{files.length} file(s) to pick from · {nas.used} in Used{nas.raw ? ` · ${nas.raw} raw camera file(s) not shown (export a JPEG)` : ''}{nas.ffmpeg ? '' : ' · the video tool is missing on the NAS, videos cannot be prepared'}</div>}
+              <div className="grid grid-cols-3 md:grid-cols-5 gap-3 max-h-[60vh] overflow-auto">
+                {files.map((f) => { const on = picker.has(f.name); return (
+                  <div key={f.name} onClick={() => setPicker((p) => { const n = new Set(p); if (n.has(f.name)) n.delete(f.name); else n.add(f.name); return n; })} className={`cursor-pointer rounded-xl border-2 p-1 ${on ? 'border-blue-600 bg-blue-50' : 'border-zinc-200'}`}>
+                    {f.thumb ? <img src={f.thumb} alt="" className="w-full h-28 object-cover rounded-lg" /> : <div className="w-full h-28 rounded-lg bg-zinc-900 text-white text-[10px] font-black flex items-center justify-center">{f.kind === 'video' ? 'VIDEO' : 'NO PREVIEW YET'}</div>}
+                    <div className="text-[10px] font-bold text-zinc-700 truncate mt-1" title={f.name}>{f.kind === 'video' ? '▶ ' : ''}{f.name}</div>
+                    <div className="text-[9px] text-zinc-400">{(f.bytes / 1048576).toFixed(1)} MB</div>
+                  </div>); })}
+              </div>
+              <div className="mt-4 flex gap-2">
+                <button disabled={picker.size === 0} onClick={() => { const add = nas.files.filter((f) => picker.has(f.name)).map((f) => ({ id: 'm' + Math.random().toString(36).slice(2, 10), kind: f.kind, name: f.name, url: '', thumb: f.thumb, alt: '', source: 'nas', nasFile: f.name, bytes: f.bytes, prepared: false, note: '' })); setData({ media: [...edit.data.media, ...add] }); setPicker(null); }} className={`${btn} bg-blue-600 text-white border-blue-600`}>Add {picker.size || ''} to the post</button>
+                <button onClick={() => setPicker(null)} className={`${btn} bg-white text-zinc-600 border-zinc-300`}>Cancel</button>
+              </div></>); })()}
+          </div>
+        </div>
+      )}
 
       {edit && (
         <div className="fixed inset-0 bg-black/50 z-40 flex items-start justify-center overflow-auto p-6" onClick={() => setEdit(null)}>
@@ -189,7 +226,7 @@ export default function Social({ getAuth }) {
             <div className="mb-4">
               <div className="flex items-center justify-between"><span className="text-[10px] font-black uppercase text-zinc-500">Photos and video ({edit.data.media.length} of {typeInfo.max})</span>
                 <span className="flex gap-2">
-                  <button disabled title="Comes with the NAS job (Stage 2): pick from the NAS Social folder" className={`${btn} bg-white text-zinc-400 border-zinc-200`}>Select from folder (after the NAS job)</button>
+                  <button disabled={readOnly || !!busy} onClick={() => { setPicker(new Set()); load(); }} className={`${btn} bg-white text-zinc-700 border-zinc-300`}>Select from folder</button>
                   <button disabled={readOnly || !!busy} onClick={() => fileInput.current && fileInput.current.click()} className={`${btn} bg-white text-zinc-700 border-zinc-300`}>Add from this PC</button>
                   <input ref={fileInput} type="file" multiple accept="image/*,video/*" className="hidden" onChange={(e) => { addFiles([...e.target.files]); e.target.value = ''; }} />
                 </span></div>
@@ -200,6 +237,8 @@ export default function Social({ getAuth }) {
                     {m.thumb ? <img src={m.thumb} alt="" className="w-16 h-16 object-cover rounded-lg border border-zinc-200" /> : <div className="w-16 h-16 rounded-lg bg-zinc-900 text-white text-[9px] font-black flex items-center justify-center">{m.kind === 'video' ? 'VIDEO' : 'FILE'}</div>}
                     <div className="flex-grow">
                       <div className="text-xs font-bold text-zinc-800">{m.name} <span className="text-zinc-400 font-normal">{m.bytes ? (m.bytes / 1048576).toFixed(1) + ' MB' : ''}</span></div>
+                      {m.source === 'nas' && !m.prepared && !(m.note || '').startsWith('PREP FAILED') && <div className="text-[11px] text-amber-700 font-bold">From the NAS folder. The NAS job moves it to Used and makes the post-ready copy within a minute or two of saving.</div>}
+                      {m.source === 'nas' && m.prepared && <div className="text-[11px] text-green-700 font-bold">Post-ready copy made{m.width ? ` (${m.width} x ${m.height})` : ''}.</div>}
                       {m.note && <div className="text-[11px] text-red-600 font-bold">{m.note}</div>}
                       {m.kind === 'image' && edit.data.type !== 'story' && <input disabled={readOnly} value={m.alt} maxLength={LIMITS.altChars} onChange={(e) => setData({ media: edit.data.media.map((x) => (x.id === m.id ? { ...x, alt: e.target.value } : x)) })} placeholder="Alt text (describes the picture for people who cannot see it)" className="mt-1 w-full p-1.5 rounded border border-zinc-300 text-xs" />}
                     </div>
@@ -225,6 +264,12 @@ export default function Social({ getAuth }) {
 
             <label className="block text-[10px] font-black uppercase text-zinc-500 mb-1">First comment (optional, for hashtags; posted right after the post once Instagram is connected)</label>
             <textarea disabled={readOnly} value={edit.data.firstComment} onChange={(e) => setData({ firstComment: e.target.value })} rows={2} className="w-full p-3 rounded-xl border border-zinc-300 text-sm mb-3" />
+
+            <div className="grid grid-cols-2 gap-3 mb-3">
+              <label className="text-[10px] font-black uppercase text-zinc-500">Collaborators (up to 3 Instagram names; they must accept the invite)
+                <input disabled={readOnly || edit.data.type === 'story'} value={Array.isArray(edit.data.collaborators) ? edit.data.collaborators.join(' ') : (edit.data.collaborators || '')} onChange={(e) => setData({ collaborators: e.target.value })} placeholder="@brand @shop" className="mt-1 w-full p-2 rounded-lg border border-zinc-300 text-sm font-normal normal-case text-zinc-900" /></label>
+              <label className="text-[11px] font-bold text-zinc-700 flex items-center gap-2 mt-4"><input type="checkbox" disabled={readOnly || edit.data.type === 'story'} checked={!!edit.data.alsoFacebook} onChange={(e) => setData({ alsoFacebook: e.target.checked })} /> Also post to my Facebook Page{info && info.meta && info.meta.connected && !info.meta.canFacebook ? ' (the token has no Page posting permission)' : ''}</label>
+            </div>
 
             {problems.length > 0 && !readOnly && <div className="mb-3 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold">Before it can be scheduled: {problems.join(' ')}</div>}
 

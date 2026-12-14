@@ -3,11 +3,18 @@ import { Resend } from 'resend';
 import { createSupabaseSocialStore } from '../../lib/social-store';
 import { savePost, movePost, duplicatePost, deletePost, publishDue, createMockPublisher } from '../../lib/social-run';
 import { LIMITS, TYPES, PLATFORMS, LATE_MINUTES } from '../../lib/social';
+import { cleanListing, nasWork, applyPrepared, cleanupPlan, pickable, nasAgeMinutes, ACTIVE } from '../../lib/social-nas';
+import { asciiName, STORAGE_MAX_BYTES } from '../../lib/social-prep';
+import { connect, publicMeta, tokenCare, createMetaPublisher } from '../../lib/social-meta';
+
+export const config = { maxDuration: 60 };   // publishing a post can take several Meta calls
 
 // /api/social   (dashboard password; the clock call "tick" also accepts the cron secret)
 //   GET  ?from=ISO&to=ISO      posts in that range plus drafts without a time, the caption snippets, the limits
 //   POST { action }            save | move | duplicate | delete | snippets | upload_url | tick
-// Stage 1: the publisher is the MOCK. Nothing is sent to Instagram or Facebook from here.
+//   POST from the NAS job (cron secret): tick | nas_sync (folder list in, work list out) | nas_upload_url | nas_prepared
+//   POST (dashboard only): meta_connect | meta_dry | meta_live
+// The publisher is the MOCK until Instagram is connected AND Jerry switched "live" on. Tokens stay on the server.
 const BUCKET = 'social-media';
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;   // Supabase free plan: 50 MB per file
 const safeName = (n) => String(n || 'file').normalize('NFKD').replace(/[^A-Za-z0-9._-]+/g, '_').slice(-80) || 'file';
@@ -20,19 +27,25 @@ export default async function handler(req, res) {
     if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) return res.status(500).json({ error: 'Storage settings are missing on the server.' });
     const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
     const store = createSupabaseSocialStore(supabase);
-    const publisher = createMockPublisher();
+    let meta = null;
+    try { meta = await store.kvGet('meta', null); } catch (e) { meta = null; }
+    const publisher = meta && meta.live ? createMetaPublisher({ fetchImpl: fetch, meta }) : createMockPublisher();
     const now = new Date();
     try {
         if (req.method === 'GET') {
             if (!okDash) return res.status(403).json({ error: 'Only the dashboard may read posts.' });
             const posts = await store.list({ from: req.query.from, to: req.query.to });
             const snippets = await store.kvGet('snippets', []);
-            return res.status(200).json({ posts, snippets, missingTable: store.missingTable, publisher: publisher.name, limits: LIMITS, types: TYPES, platforms: PLATFORMS, lateMinutes: LATE_MINUTES, maxUploadBytes: MAX_UPLOAD_BYTES });
+            const listing = await store.kvGet('nas_folder', null);
+            const pick = pickable(listing);
+            const nas = { seen: !!listing, ageMinutes: nasAgeMinutes(listing, now), files: pick.files, raw: pick.raw, used: pick.used, ffmpeg: !!(listing && listing.ffmpeg) };
+            return res.status(200).json({ posts, snippets, nas, meta: publicMeta(meta), tokenInVercel: !!process.env.META_USER_TOKEN, missingTable: store.missingTable, publisher: publisher.name, limits: LIMITS, types: TYPES, platforms: PLATFORMS, lateMinutes: LATE_MINUTES, maxUploadBytes: MAX_UPLOAD_BYTES });
         }
         if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
         const body = req.body || {};
         const action = String(body.action || '');
-        if (!okDash && action !== 'tick') return res.status(403).json({ error: 'The clock may only run due posts.' });
+        const NAS_ACTIONS = ['tick', 'nas_sync', 'nas_upload_url', 'nas_prepared'];
+        if (!okDash && !NAS_ACTIONS.includes(action)) return res.status(403).json({ error: 'The NAS job may only run the clock and report its files.' });
         await store.kvGet('snippets', []);   // finds out whether the tables exist
         if (store.missingTable) return res.status(409).json({ error: 'The storage tables do not exist yet. Run SOCIAL_TABLES.sql once in Supabase (SQL Editor).' });
 
@@ -62,8 +75,60 @@ export default async function handler(req, res) {
             const mail = process.env.RESEND_API_KEY && process.env.REPORT_EMAIL
                 ? async (subject, html) => { await new Resend(process.env.RESEND_API_KEY).emails.send({ from: 'Watcher <system@loamlabsusa.com>', to: process.env.REPORT_EMAIL, subject, html }); }
                 : null;
+            // once a day: is the Instagram connection still good, and does anything lapse within 10 days?
+            if (meta) { try { const care = await tokenCare({ fetchImpl: fetch, meta, now }); if (care.meta !== meta) { await store.kvSet('meta', care.meta); } if (care.email && mail) await mail(care.email.subject, care.email.html); } catch (te) { /* tried again on a later minute */ } }
             const r = await publishDue({ store, publisher, now, sendEmail: mail });
-            out = { ok: true, posted: r.posted.length, failed: r.failed.length, missed: r.missed.length, waiting: r.waiting, emailed: r.emailed, publisher: r.publisher };
+            // post-ready copies are deleted from the file bucket a few days after the post went out (originals stay on the NAS)
+            let cleaned = 0;
+            try {
+                const prefix = supabase.storage.from(BUCKET).getPublicUrl('').data.publicUrl.replace(/\/?$/, '/');
+                for (const c of cleanupPlan(await store.list({}), now, prefix).slice(0, 5)) {
+                    if (c.paths.length) { const { error } = await supabase.storage.from(BUCKET).remove(c.paths); if (error) continue; }
+                    const p = await store.get(c.postId);
+                    if (p) { await store.update(c.postId, { result: { ...(p.result || {}), cleaned: now.toISOString() } }, 'posted'); cleaned++; }
+                }
+            } catch (ce) { /* cleaning is tried again on a later minute */ }
+            out = { ok: true, posted: r.posted.length, failed: r.failed.length, missed: r.missed.length, waiting: r.waiting, notReady: r.notReady || 0, emailed: r.emailed, publisher: r.publisher, cleaned };
+        }
+        else if (action === 'nas_sync') {
+            await store.kvSet('nas_folder', cleanListing(body.listing || {}, now));
+            out = { ok: true, ...nasWork(await store.list({})) };
+        }
+        else if (action === 'nas_upload_url') {
+            const purpose = body.purpose === 'thumb' ? 'thumbs' : 'prepared';
+            if ((Number(body.size) || 0) > STORAGE_MAX_BYTES) out = { ok: false, error: 'The file is over the 50 MB storage limit.' };
+            else {
+                const path = `nas/${purpose}/${now.toISOString().slice(0, 10)}/${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}-${asciiName(body.name)}`;
+                const { data, error } = await supabase.storage.from(BUCKET).createSignedUploadUrl(path);
+                out = error ? { ok: false, error: 'Could not prepare the upload: ' + String(error.message).slice(0, 120) } : { ok: true, uploadUrl: data.signedUrl, publicUrl: supabase.storage.from(BUCKET).getPublicUrl(path).data.publicUrl, path };
+            }
+        }
+        else if (action === 'nas_prepared') {
+            const p = await store.get(String(body.postId || ''));
+            if (!p || !ACTIVE.includes(p.status)) out = { ok: true, ignored: 'the post is gone or can no longer change' };
+            else {
+                const data = applyPrepared(p, body);
+                if (!data) out = { ok: true, ignored: 'the post no longer uses this file' };
+                else out = (await store.update(p.id, { data }, p.status)) ? { ok: true } : { ok: true, ignored: 'the post changed in the meantime; it is prepared again on the next round' };
+            }
+        }
+        else if (action === 'meta_connect') {
+            const c = await connect({ fetchImpl: fetch, userToken: process.env.META_USER_TOKEN, now });
+            if (c.ok) { await store.kvSet('meta', { ...c.meta, live: false }); out = { ok: true, meta: publicMeta(c.meta) }; } else out = c;
+        }
+        else if (action === 'meta_live') {
+            if (!meta) out = { ok: false, error: 'Connect Instagram first.' };
+            else { const next = { ...meta, live: body.on === true }; await store.kvSet('meta', next); out = { ok: true, meta: publicMeta(next) }; }
+        }
+        else if (action === 'meta_dry') {
+            // creates an UNPUBLISHED container for one picture and reads the publishing limit. Nothing is published.
+            if (!meta) out = { ok: false, error: 'Connect Instagram first.' };
+            else {
+                const all = await store.list({});
+                const pic = all.flatMap((p) => (p.data && p.data.media) || []).reverse().find((m) => m.kind === 'image' && m.url);
+                if (!pic) out = { ok: false, error: 'The dry test needs one picture with a public address: make a draft with a JPEG first.' };
+                else { try { out = { ok: true, dry: await createMetaPublisher({ fetchImpl: fetch, meta }).dryTest(pic.url), picture: pic.name }; } catch (de) { out = { ok: false, error: 'Meta refused the dry test: ' + de.message }; } }
+            }
         }
         else return res.status(400).json({ error: 'Unknown action.' });
         return res.status(out.ok ? 200 : 400).json(out);
