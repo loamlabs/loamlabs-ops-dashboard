@@ -1,6 +1,7 @@
 # Social job (the clock and the photo / video prep of the dashboard's Social tab). Paste this whole file into the UGOS Docker "Project" editor.
 # See docs/SOCIAL_NAS_SETUP.md. Type your own value where it says TYPE_HERE (only on the NAS, never in a synced folder, never in chat).
 # Change the two /volume1/... lines to your real folders: the left side of the first is your Social folder.
+# A path with spaces: put the whole line after the dash in double quotes, for example   - "/volume3/My Share/Social Photos:/social"
 services:
   social-job:
     image: node:22-slim
