@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { ChevronLeft, ChevronRight, Plus, X, Trash2, RefreshCcw, AlertTriangle } from 'lucide-react';
 import { TYPES, LIMITS, analyzeCaption, scheduleProblems, mediaReady, changeKey, easternParts, easternToIso, easternLabel } from '../../lib/social';
 import { withTone, editKey } from '../../lib/social-edit';
-import { NAS_QUIET_MINUTES } from '../../lib/social-nas';
+import { NAS_QUIET_MINUTES, RHYTHM } from '../../lib/social-rhythm';
 import SocialPhotoEditor, { saveEditedUpload, nasEditPatch } from './SocialPhotoEditor';
 import SocialLeaveDialog from './SocialLeaveDialog';
 
@@ -43,12 +43,30 @@ export default function Social({ getAuth }) {
     return { start, days: view === 'list' ? 62 : 42, month: m, year: y, listStart: first };
   }, [view, anchor]);
 
+  // the page hands a new getAuth on every one of its redraws; kept in a ref, so a redraw does not load the posts again
+  const authRef = useRef(getAuth);
+  authRef.current = getAuth;
   const api = useCallback(async (body, query) => {
     const res = await fetch('/api/social' + (query || ''), body
-      ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-dashboard-auth': getAuth() }, body: JSON.stringify(body) }
-      : { headers: { 'x-dashboard-auth': getAuth() } });
+      ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-dashboard-auth': authRef.current() }, body: JSON.stringify(body) }
+      : { headers: { 'x-dashboard-auth': authRef.current() } });
     return res.json().catch(() => ({ error: 'The server sent no readable answer.' }));
-  }, [getAuth]);
+  }, []);
+
+  // "somebody is using the Social tab": said while it is in front, at most once a minute, so the NAS job looks more often.
+  // It goes to Vercel's cache only, not to the database.
+  const saidHere = useRef(0);
+  useEffect(() => {
+    const here = () => {
+      if (document.visibilityState !== 'visible' || Date.now() - saidHere.current < RHYTHM.HERE_EVERY_MS - 1000) return;
+      saidHere.current = Date.now();
+      api({ action: 'here' }).catch(() => {});
+    };
+    here();
+    const timer = setInterval(here, 10 * 1000);
+    document.addEventListener('visibilitychange', here);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', here); };
+  }, [api]);
 
   const load = useCallback(async () => {
     const from = easternToIso(addDays(range.start, -1), '00:00'), to = easternToIso(addDays(range.start, range.days + 1), '00:00');
@@ -214,7 +232,7 @@ export default function Social({ getAuth }) {
             : <button disabled={!!busy} onClick={() => { if (window.confirm('Switch to LIVE? From now on every Scheduled post is really published to Instagram at its time.')) act('live', { action: 'meta_live', on: true }, 'LIVE: scheduled posts are now really published to Instagram.'); }} className={`${btn} bg-white text-red-600 border-red-300`}>Go live</button>)}
         </div>
       )}
-      {info && info.publisher === 'mock' && <div className="mb-4 p-3 rounded-xl bg-amber-100 text-amber-900 font-bold text-xs flex flex-wrap items-center gap-3"><AlertTriangle size={14} /> TEST MODE: nothing is sent to Instagram or Facebook yet. {info.meta && info.meta.connected ? 'Instagram is connected but not live.' : ''} A scheduled post is only marked Posted here.{info.nas && info.nas.seen ? (info.nas.ageMinutes > NAS_QUIET_MINUTES ? ` The NAS job last reported ${info.nas.ageMinutes} minutes ago: the clock may be stopped.` : ' The NAS job is running (the clock ticks every minute).') : ' The NAS job is not installed yet, so nothing goes out by itself.'}
+      {info && info.publisher === 'mock' && <div className="mb-4 p-3 rounded-xl bg-amber-100 text-amber-900 font-bold text-xs flex flex-wrap items-center gap-3"><AlertTriangle size={14} /> TEST MODE: nothing is sent to Instagram or Facebook yet. {info.meta && info.meta.connected ? 'Instagram is connected but not live.' : ''} A scheduled post is only marked Posted here.{info.nas && info.nas.seen ? (info.nas.ageMinutes > NAS_QUIET_MINUTES ? ` The NAS job last reported ${info.nas.ageMinutes} minutes ago: the clock may be stopped.` : ' The NAS job is running (posts go out at their time).') : ' The NAS job is not installed yet, so nothing goes out by itself.'}
         <button disabled={!!busy} onClick={() => act('tick', { action: 'tick' }, (d) => `Clock step done: ${d.posted} posted (test), ${d.failed} failed, ${d.missed} missed, ${d.waiting} still going out.${d.emailed ? ' An email was sent.' : ''}`)} className={`${btn} bg-white text-amber-900 border-amber-300 flex items-center gap-1`}><RefreshCcw size={12} className={busy === 'tick' ? 'animate-spin' : ''} /> Run due posts now</button></div>}
       {note && !edit && <div className={`mb-4 p-3 rounded-xl font-bold text-sm ${note.kind === 'ok' ? 'bg-green-100 text-green-900' : 'bg-red-100 text-red-800'}`}>{note.text}</div>}
 

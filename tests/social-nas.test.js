@@ -192,7 +192,7 @@ test('NAS job round: previews, move to Used, post-ready copy, report; and the fi
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('the folder list is saved when it changes, and otherwise only every 15 minutes', () => {
+test('the folder list is saved when it changes, and otherwise only every 10 minutes', () => {
   const at = (min) => new Date(Date.parse('2026-12-14T17:00:00Z') + min * 60000);
   const report = (min, files = [{ name: 'a.jpg', kind: 'image', bytes: 10, mtime: 'm', thumb: 't', where: 'social' }], extra = {}) => N.cleanListing({ ffmpeg: true, job: 'social-job 2', files, ...extra }, at(min));
   // what the database hands back: the same content with the keys in another order
@@ -200,7 +200,7 @@ test('the folder list is saved when it changes, and otherwise only every 15 minu
   assert.equal(N.listingNeedsSave(null, report(0)), true, 'nothing saved yet');
   let saved = stored(report(0)), saves = 0;
   for (let min = 1; min <= 60; min++) { const next = report(min); if (N.listingNeedsSave(saved, next)) { saved = stored(next); saves++; } }
-  assert.equal(saves, 4, 'an hour of unchanged minutes: saved at 15, 30, 45, 60');
+  assert.equal(saves, 6, 'an hour of unchanged minutes: saved at 10, 20, 30, 40, 50, 60');
   assert.equal(N.listingNeedsSave(saved, report(61, [])), true, 'a file gone');
   assert.equal(N.listingNeedsSave(saved, report(61, [{ name: 'a.jpg', kind: 'image', bytes: 11, mtime: 'm', thumb: 't', where: 'social' }])), true, 'a file changed');
   assert.equal(N.listingNeedsSave(saved, report(61, undefined, { job: 'social-job 3' })), true, 'a newer job');

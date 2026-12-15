@@ -7,17 +7,29 @@ import { cleanListing, nasWork, applyPrepared, cleanupPlan, cleanedResult, disca
 import { cleanSavedLooks } from '../../lib/social-edit';
 import { asciiName, STORAGE_MAX_BYTES } from '../../lib/social-prep';
 import { connect, publicMeta, tokenCare, createMetaPublisher } from '../../lib/social-meta';
+import { vercelSignal } from '../../lib/social-signal';
+import { dueInfo } from '../../lib/social-rhythm';
 
 export const config = { maxDuration: 60 };   // publishing a post can take several Meta calls
 
 // /api/social   (dashboard password; the clock call "tick" also accepts the cron secret)
 //   GET  ?from=ISO&to=ISO      posts in that range plus drafts without a time, the caption snippets, the limits
 //   POST { action }            save | move | duplicate | delete | snippets | looks (saved photo looks) | nas_want (ask for editing copies) | upload_url | discard_uploads (files of a window closed without saving) | tick
-//   POST from the NAS job (cron secret): tick | nas_sync (folder list in, work list out) | nas_upload_url | nas_prepared | nas_work_done (an editing copy)
+//   POST from the NAS job (cron secret): nas_peek (anything new? no database) | tick | nas_check (one read: the posts) |
+//        nas_sync (folder list in, work list out) | nas_upload_url | nas_prepared | nas_work_done (an editing copy)
+//   POST here (dashboard): the Social tab is in front (no database)
 //   POST (dashboard only): meta_connect | meta_dry | meta_live
 // The publisher is the MOCK until Instagram is connected AND Jerry switched "live" on. Tokens stay on the server.
 const BUCKET = 'social-media';
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;   // Supabase free plan: 50 MB per file
+const signal = vercelSignal();
+// after one of these the NAS job has something to look at
+const CHANGES = ['save', 'move', 'duplicate', 'delete', 'meta_connect', 'meta_live'];
+// soonest first, posts without a time last (the order the job's work is done in)
+const soonest = (posts) => [...posts].sort((a, b) => String(a.scheduled_at || '9999').localeCompare(String(b.scheduled_at || '9999')));
+// A read that failed because the database is still waking up can look like "no posts". The job must never be told that
+// no post uses its files: it would move them back.
+const NOT_READY = { error: 'The posts could not be read just now. Nothing is moved; the job asks again.' };
 const safeName = (n) => String(n || 'file').normalize('NFKD').replace(/[^A-Za-z0-9._-]+/g, '_').slice(-80) || 'file';
 
 export default async function handler(req, res) {
@@ -25,29 +37,40 @@ export default async function handler(req, res) {
     const okDash = auth && auth === process.env.DASHBOARD_PASSWORD?.trim();
     const okCron = auth && auth === process.env.CRON_SECRET?.trim();
     if (!okDash && !okCron) return res.status(401).json({ error: 'Unauthorized' });
+    // the two calls that come often: answered from Vercel's cache, the database is not touched
+    const asked = req.method === 'POST' ? String((req.body || {}).action || '') : '';
+    if (asked === 'here') { if (!okDash) return res.status(403).json({ error: 'Only the dashboard may say this.' }); await signal.tabSeen(); return res.status(200).json({ ok: true }); }
+    if (asked === 'nas_peek') return res.status(200).json(await signal.peek());
     if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) return res.status(500).json({ error: 'Storage settings are missing on the server.' });
     const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
     const store = createSupabaseSocialStore(supabase);
-    let meta = null;
-    try { meta = await store.kvGet('meta', null); } catch (e) { meta = null; }
-    const publisher = meta && meta.live ? createMetaPublisher({ fetchImpl: fetch, meta }) : createMockPublisher();
+    // read only by the actions that need it
+    let meta = null, publisher = createMockPublisher();
+    const loadMeta = async () => {
+        try { meta = await store.kvGet('meta', null); } catch (e) { meta = null; }
+        if (meta && meta.live) publisher = createMetaPublisher({ fetchImpl: fetch, meta });
+    };
     const now = new Date();
     try {
         if (req.method === 'GET') {
             if (!okDash) return res.status(403).json({ error: 'Only the dashboard may read posts.' });
+            await loadMeta();
             const posts = await store.list({ from: req.query.from, to: req.query.to });
             const snippets = await store.kvGet('snippets', []);
             const listing = await store.kvGet('nas_folder', null);
             const pick = pickable(listing);
-            const nas = { seen: !!listing, ageMinutes: nasAgeMinutes(listing, now), files: pick.files, raw: pick.raw, used: pick.used, ffmpeg: !!(listing && listing.ffmpeg), jobVersion: jobVersion(listing), work: await store.kvGet('nas_work', {}) };
+            // the job's latest sign: its mark in the cache, or the time of the saved folder list, whichever is newer
+            const jobAt = await signal.jobAt(), listAge = nasAgeMinutes(listing, now);
+            const ageMinutes = jobAt ? Math.min(listAge === null ? Infinity : listAge, Math.max(0, Math.round((now.getTime() - jobAt) / 60000))) : listAge;
+            const nas = { seen: !!listing, ageMinutes, files: pick.files, raw: pick.raw, used: pick.used, ffmpeg: !!(listing && listing.ffmpeg), jobVersion: jobVersion(listing), work: await store.kvGet('nas_work', {}) };
             return res.status(200).json({ posts, snippets, looks: cleanSavedLooks(await store.kvGet('looks', [])), nas, meta: publicMeta(meta), tokenInVercel: !!process.env.META_USER_TOKEN, missingTable: store.missingTable, publisher: publisher.name, limits: LIMITS, types: TYPES, platforms: PLATFORMS, lateMinutes: LATE_MINUTES, maxUploadBytes: MAX_UPLOAD_BYTES });
         }
         if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
         const body = req.body || {};
         const action = String(body.action || '');
-        const NAS_ACTIONS = ['tick', 'nas_sync', 'nas_upload_url', 'nas_prepared', 'nas_work_done'];
+        const NAS_ACTIONS = ['tick', 'nas_check', 'nas_sync', 'nas_upload_url', 'nas_prepared', 'nas_work_done'];
         if (!okDash && !NAS_ACTIONS.includes(action)) return res.status(403).json({ error: 'The NAS job may only run the clock and report its files.' });
-        await store.kvGet('snippets', []);   // finds out whether the tables exist
+        if (!NAS_ACTIONS.includes(action)) await store.kvGet('snippets', []);   // finds out whether the tables exist
         if (store.missingTable) return res.status(409).json({ error: 'The storage tables do not exist yet. Run SOCIAL_TABLES.sql once in Supabase (SQL Editor).' });
 
         let out;
@@ -69,8 +92,16 @@ export default async function handler(req, res) {
         else if (action === 'nas_want') {
             // the photo editor asks for the editing copy of NAS pictures; the NAS job makes them on its next round
             const want = await store.kvGet('nas_want', {}), work = await store.kvGet('nas_work', {});
-            for (const f of (Array.isArray(body.files) ? body.files : []).slice(0, 20).map((x) => String(x).slice(0, 300))) if (f && !/[\\/]/.test(f) && !(work[f] && work[f].url)) { want[f] = now.toISOString(); delete work[f]; }
-            await store.kvSet('nas_want', want); await store.kvSet('nas_work', work);
+            // the editor asks again every few seconds while it waits: only a change is written
+            let wantChanged = false, workChanged = false;
+            for (const f of (Array.isArray(body.files) ? body.files : []).slice(0, 20).map((x) => String(x).slice(0, 300))) {
+                if (!f || /[\\/]/.test(f) || (work[f] && work[f].url)) continue;
+                if (!want[f]) { want[f] = now.toISOString(); wantChanged = true; }
+                if (work[f]) { delete work[f]; workChanged = true; }
+            }
+            if (wantChanged) await store.kvSet('nas_want', want);
+            if (workChanged) await store.kvSet('nas_work', work);
+            if (wantChanged || workChanged) await signal.changed();   // a new wish: the job looks at its next glance
             out = { ok: true, work };
         }
         else if (action === 'upload_url') {
@@ -93,6 +124,7 @@ export default async function handler(req, res) {
             out = error ? { ok: false, error: 'Could not remove the unused files: ' + String(error.message).slice(0, 120) } : { ok: true, removed: paths.length };
         }
         else if (action === 'tick') {
+            await loadMeta();
             const mail = process.env.RESEND_API_KEY && process.env.REPORT_EMAIL
                 ? async (subject, html) => { await new Resend(process.env.RESEND_API_KEY).emails.send({ from: 'Watcher <system@loamlabsusa.com>', to: process.env.REPORT_EMAIL, subject, html }); }
                 : null;
@@ -100,27 +132,38 @@ export default async function handler(req, res) {
             if (meta) { try { const care = await tokenCare({ fetchImpl: fetch, meta, now }); if (care.meta !== meta) { await store.kvSet('meta', care.meta); } if (care.email && mail) await mail(care.email.subject, care.email.html); } catch (te) { /* tried again on a later minute */ } }
             const r = await publishDue({ store, publisher, now, sendEmail: mail });
             // post-ready copies are deleted from the file bucket a few days after the post went out (originals stay on the NAS)
-            let cleaned = 0;
+            let cleaned = 0, all = null;
             try {
                 const prefix = supabase.storage.from(BUCKET).getPublicUrl('').data.publicUrl.replace(/\/?$/, '/');
-                for (const c of cleanupPlan(await store.listAll(), now, prefix).slice(0, 5)) {
+                all = await store.listAll();
+                for (const c of cleanupPlan(all, now, prefix).slice(0, 5)) {
                     if (c.paths.length) { const { error } = await supabase.storage.from(BUCKET).remove(c.paths); if (error) continue; }
                     const p = await store.get(c.postId);
                     if (p) { await store.update(c.postId, { result: cleanedResult(p.result, c, now) }, 'posted'); if (!c.waiting) cleaned++; }
                 }
             } catch (ce) { /* cleaning is tried again on a later minute */ }
-            out = { ok: true, posted: r.posted.length, failed: r.failed.length, missed: r.missed.length, waiting: r.waiting, notReady: r.notReady || 0, emailed: r.emailed, publisher: r.publisher, cleaned };
+            out = { ok: true, posted: r.posted.length, failed: r.failed.length, missed: r.missed.length, waiting: r.waiting, notReady: r.notReady || 0, emailed: r.emailed, publisher: r.publisher, cleaned, now: Date.now() };
+            // what the job needs to know next, from the same read (left out when the posts could not be read: then it moves nothing)
+            if (all && !store.missingTable) Object.assign(out, nasWork(soonest(all), { jobVersion: jobVersion({ job: body.job }) }), dueInfo(all));
+        }
+        else if (action === 'nas_check') {
+            // the quiet job's safety look: one read, nothing written
+            const all = await store.listAll();
+            if (store.missingTable) return res.status(503).json(NOT_READY);
+            out = { ok: true, ...nasWork(soonest(all), { jobVersion: jobVersion({ job: body.job }) }), ...dueInfo(all), now: Date.now() };
         }
         else if (action === 'nas_sync') {
             const listing = cleanListing(body.listing || {}, now);
-            if (listingNeedsSave(await store.kvGet('nas_folder', null), listing)) await store.kvSet('nas_folder', listing);   // not every minute: see lib/social-nas.js
-            const all = await store.list({});
+            const stillAlive = !(await signal.jobAt());   // a time mark in the database only when the cache has none
+            if (listingNeedsSave(await store.kvGet('nas_folder', null), listing, { stillAlive })) await store.kvSet('nas_folder', listing);
+            const all = soonest(await store.listAll());
+            if (store.missingTable) return res.status(503).json(NOT_READY);
             const want0 = await store.kvGet('nas_want', {}), work0 = await store.kvGet('nas_work', {});
             const plan = workCopyPlan(want0, work0, listing, all, now);
             if (JSON.stringify(plan.want) !== JSON.stringify(want0)) await store.kvSet('nas_want', plan.want);   // written only when something changed (this runs every minute)
             if (JSON.stringify(plan.work) !== JSON.stringify(work0)) await store.kvSet('nas_work', plan.work);
             if (plan.removed.length) { try { const prefix = supabase.storage.from(BUCKET).getPublicUrl('').data.publicUrl.replace(/\/?$/, '/'); await supabase.storage.from(BUCKET).remove(plan.removed.filter((u) => u.startsWith(prefix)).map((u) => decodeURIComponent(u.slice(prefix.length)))); } catch (re) { /* an old editing copy that stays is harmless */ } }
-            out = { ok: true, ...nasWork(all, { jobVersion: jobVersion(listing) }), workCopies: plan.make };
+            out = { ok: true, ...nasWork(all, { jobVersion: jobVersion(listing) }), workCopies: plan.make, ...dueInfo(all), now: Date.now() };
         }
         else if (action === 'nas_upload_url') {
             const purpose = body.purpose === 'thumb' ? 'thumbs' : body.purpose === 'work' ? 'work' : 'prepared';
@@ -150,10 +193,12 @@ export default async function handler(req, res) {
             if (c.ok) { await store.kvSet('meta', { ...c.meta, live: false }); out = { ok: true, meta: publicMeta(c.meta) }; } else out = c;
         }
         else if (action === 'meta_live') {
+            await loadMeta();
             if (!meta) out = { ok: false, error: 'Connect Instagram first.' };
             else { const next = { ...meta, live: body.on === true }; await store.kvSet('meta', next); out = { ok: true, meta: publicMeta(next) }; }
         }
         else if (action === 'meta_dry') {
+            await loadMeta();
             // creates an UNPUBLISHED container for one picture and reads the publishing limit. Nothing is published.
             if (!meta) out = { ok: false, error: 'Connect Instagram first.' };
             else {
@@ -164,6 +209,7 @@ export default async function handler(req, res) {
             }
         }
         else return res.status(400).json({ error: 'Unknown action.' });
+        if (out.ok && CHANGES.includes(action)) await signal.changed();
         return res.status(out.ok ? 200 : 400).json(out);
     } catch (e) {
         return res.status(500).json({ error: 'Social failed: ' + String(e.message).slice(0, 160) });
