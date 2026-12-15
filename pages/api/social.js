@@ -3,7 +3,7 @@ import { Resend } from 'resend';
 import { createSupabaseSocialStore } from '../../lib/social-store';
 import { savePost, movePost, duplicatePost, deletePost, publishDue, createMockPublisher } from '../../lib/social-run';
 import { LIMITS, TYPES, PLATFORMS, LATE_MINUTES } from '../../lib/social';
-import { cleanListing, nasWork, applyPrepared, cleanupPlan, cleanedResult, discardPlan, pickable, nasAgeMinutes, ACTIVE, jobVersion, workCopyPlan, applyWorkCopy } from '../../lib/social-nas';
+import { cleanListing, nasWork, applyPrepared, cleanupPlan, cleanedResult, discardPlan, pickable, nasAgeMinutes, listingNeedsSave, ACTIVE, jobVersion, workCopyPlan, applyWorkCopy } from '../../lib/social-nas';
 import { cleanSavedLooks } from '../../lib/social-edit';
 import { asciiName, STORAGE_MAX_BYTES } from '../../lib/social-prep';
 import { connect, publicMeta, tokenCare, createMetaPublisher } from '../../lib/social-meta';
@@ -113,7 +113,7 @@ export default async function handler(req, res) {
         }
         else if (action === 'nas_sync') {
             const listing = cleanListing(body.listing || {}, now);
-            await store.kvSet('nas_folder', listing);
+            if (listingNeedsSave(await store.kvGet('nas_folder', null), listing)) await store.kvSet('nas_folder', listing);   // not every minute: see lib/social-nas.js
             const all = await store.list({});
             const want0 = await store.kvGet('nas_want', {}), work0 = await store.kvGet('nas_work', {});
             const plan = workCopyPlan(want0, work0, listing, all, now);

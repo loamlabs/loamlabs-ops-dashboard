@@ -54,6 +54,8 @@ If the NAS or this job is off for more than 60 minutes past a post's time, that 
 
 To update the job after a new pull request is merged: stop and start the project.
 
+The dashboard saves the job's report only when the folder changes, or every 15 minutes. It warns that the job may be stopped after 20 minutes without one.
+
 ## The photo editor and the NAS job
 - A photo can be edited in the post screen (**Edit photo**): crop, turn, light, colour, detail and looks. Only the settings are stored with the post. The file in the Social folder is never changed.
 - For a picture from the Social folder the job does two things. It makes a smaller **editing copy** (about 2600 px) the first time the picture is picked or opened in the editor, which takes up to a minute. And it makes the **post-ready copy from the original** with the saved settings, using the same picture code as the preview in the browser (`lib/social-edit.js`), so the preview and the posted picture match.

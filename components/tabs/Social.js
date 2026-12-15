@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { ChevronLeft, ChevronRight, Plus, X, Trash2, RefreshCcw, AlertTriangle } from 'lucide-react';
 import { TYPES, LIMITS, analyzeCaption, scheduleProblems, mediaReady, changeKey, easternParts, easternToIso, easternLabel } from '../../lib/social';
 import { withTone, editKey } from '../../lib/social-edit';
+import { NAS_QUIET_MINUTES } from '../../lib/social-nas';
 import SocialPhotoEditor, { saveEditedUpload, nasEditPatch } from './SocialPhotoEditor';
 import SocialLeaveDialog from './SocialLeaveDialog';
 
@@ -213,7 +214,7 @@ export default function Social({ getAuth }) {
             : <button disabled={!!busy} onClick={() => { if (window.confirm('Switch to LIVE? From now on every Scheduled post is really published to Instagram at its time.')) act('live', { action: 'meta_live', on: true }, 'LIVE: scheduled posts are now really published to Instagram.'); }} className={`${btn} bg-white text-red-600 border-red-300`}>Go live</button>)}
         </div>
       )}
-      {info && info.publisher === 'mock' && <div className="mb-4 p-3 rounded-xl bg-amber-100 text-amber-900 font-bold text-xs flex flex-wrap items-center gap-3"><AlertTriangle size={14} /> TEST MODE: nothing is sent to Instagram or Facebook yet. {info.meta && info.meta.connected ? 'Instagram is connected but not live.' : ''} A scheduled post is only marked Posted here.{info.nas && info.nas.seen ? (info.nas.ageMinutes > 5 ? ` The NAS job last reported ${info.nas.ageMinutes} minutes ago: the clock may be stopped.` : ' The NAS job is running (the clock ticks every minute).') : ' The NAS job is not installed yet, so nothing goes out by itself.'}
+      {info && info.publisher === 'mock' && <div className="mb-4 p-3 rounded-xl bg-amber-100 text-amber-900 font-bold text-xs flex flex-wrap items-center gap-3"><AlertTriangle size={14} /> TEST MODE: nothing is sent to Instagram or Facebook yet. {info.meta && info.meta.connected ? 'Instagram is connected but not live.' : ''} A scheduled post is only marked Posted here.{info.nas && info.nas.seen ? (info.nas.ageMinutes > NAS_QUIET_MINUTES ? ` The NAS job last reported ${info.nas.ageMinutes} minutes ago: the clock may be stopped.` : ' The NAS job is running (the clock ticks every minute).') : ' The NAS job is not installed yet, so nothing goes out by itself.'}
         <button disabled={!!busy} onClick={() => act('tick', { action: 'tick' }, (d) => `Clock step done: ${d.posted} posted (test), ${d.failed} failed, ${d.missed} missed, ${d.waiting} still going out.${d.emailed ? ' An email was sent.' : ''}`)} className={`${btn} bg-white text-amber-900 border-amber-300 flex items-center gap-1`}><RefreshCcw size={12} className={busy === 'tick' ? 'animate-spin' : ''} /> Run due posts now</button></div>}
       {note && !edit && <div className={`mb-4 p-3 rounded-xl font-bold text-sm ${note.kind === 'ok' ? 'bg-green-100 text-green-900' : 'bg-red-100 text-red-800'}`}>{note.text}</div>}
 
@@ -253,7 +254,7 @@ export default function Social({ getAuth }) {
             <div className="flex items-center justify-between mb-3"><div className="font-black text-xl text-zinc-900">NAS Social folder</div><button onClick={() => setPicker(null)} className="text-zinc-400"><X size={20} /></button></div>
             {(() => { const nas = (info && info.nas) || { seen: false, files: [] }; const taken = new Set(edit.data.media.filter((m) => m.source === 'nas').map((m) => m.nasFile)); const files = nas.files.filter((f) => !taken.has(f.name)); return (<>
               {!nas.seen && <div className="p-3 rounded-xl bg-red-100 text-red-800 text-xs font-bold">The NAS job has not reported yet. Install it first (docs/SOCIAL_NAS_SETUP.md).</div>}
-              {nas.seen && nas.ageMinutes > 5 && <div className="mb-3 p-3 rounded-xl bg-red-100 text-red-800 text-xs font-bold">The NAS job last reported {nas.ageMinutes} minutes ago. It may be stopped: this list can be out of date, and posts will not go out.</div>}
+              {nas.seen && nas.ageMinutes > NAS_QUIET_MINUTES && <div className="mb-3 p-3 rounded-xl bg-red-100 text-red-800 text-xs font-bold">The NAS job last reported {nas.ageMinutes} minutes ago. It may be stopped: this list can be out of date, and posts will not go out.</div>}
               {nas.seen && <div className="text-[11px] text-zinc-500 mb-3">{files.length} file(s) to pick from · {nas.used} in Used{nas.raw ? ` · ${nas.raw} raw camera file(s) not shown (export a JPEG)` : ''}{nas.ffmpeg ? '' : ' · the video tool is missing on the NAS, videos cannot be prepared'}</div>}
               <div className="grid grid-cols-3 md:grid-cols-5 gap-3 max-h-[60vh] overflow-auto">
                 {files.map((f) => { const on = picker.has(f.name); return (
