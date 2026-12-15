@@ -2,8 +2,9 @@
 
 The Social job is one small container on the NAS. It is the clock of the dashboard's Social tab and it prepares your pictures and videos.
 
-## What it does, every minute
-1. Tells the dashboard to publish the posts that are due.
+## What it does
+It is quiet. Once a minute it asks the dashboard "anything new?", which does not touch the database; while somebody has the Social tab in front it asks every 12 seconds. It remembers the posting times and acts on them by the NAS clock. Every 5 minutes without news it takes one look at the posts. When there is something to do, it:
+1. Tells the dashboard to publish the posts that are due (at their time, and once an hour in any case).
 2. Sends the dashboard the list of files in your **Social** folder, with a small preview of each new file (this is what "Select from folder" shows).
 3. When you picked a file for a post and saved the post: moves the original into **Social\Used**, makes the post-ready copy (JPEG at most 1440 wide and under 8 MB; MP4 in Instagram's format and under 50 MB) and uploads the copy.
 4. When a post is deleted, or the file is taken out of it: moves the original back from Used to Social.
@@ -24,7 +25,7 @@ If the NAS or this job is off for more than 60 minutes past a post's time, that 
    - the line `- /volume1/docker/social/data:/data`: if your docker shared folder is on another volume, change `volume1` to match (it is the same volume as in your `alpina-stock` project);
    - `SOCIAL_SECRET: "TYPE_HERE"`: type the clock secret between the quotes.
 4. Start the project. The first start takes a few minutes (it downloads the video tool).
-5. Read the job's answer: Docker app, **Container**, **social-job**, **Log** tab. (The same line is in `docker/social/data/status.txt`, but the NAS Files app only offers to download text files.) A healthy line looks like: `clock: posted 0, failed 0, missed 0; files 12, previews 12, prepared 0, ...`. A minute that is the same as the one before is not printed again.
+5. Read the job's answer: Docker app, **Container**, **social-job**, **Log** tab. (The same line is in `docker/social/data/status.txt`, but the NAS Files app only offers to download text files.) A healthy line looks like: `clock: posted 0, failed 0, missed 0; files 12, previews 12, prepared 0, ...`. After the first line, a new line appears only when something happened.
 6. In the dashboard, Social tab: the yellow bar says "The NAS job is running". Open a post, press **Select from folder**: your files show with previews.
 
 ## Test with one sample file
@@ -54,7 +55,7 @@ If the NAS or this job is off for more than 60 minutes past a post's time, that 
 
 To update the job after a new pull request is merged: stop and start the project.
 
-The dashboard saves the job's report only when the folder changes, or every 15 minutes. It warns that the job may be stopped after 20 minutes without one.
+The dashboard warns that the job may be stopped after 15 minutes without a sign of it. In the Log tab, `signal: working` is the normal line. `signal: NOT working` means the dashboard's quick memory is not answering: the job then asks the database every minute, as it did before, and posts still go out on time.
 
 ## The photo editor and the NAS job
 - A photo can be edited in the post screen (**Edit photo**): crop, turn, light, colour, detail and looks. Only the settings are stored with the post. The file in the Social folder is never changed.
