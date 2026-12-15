@@ -3,7 +3,7 @@ import { Resend } from 'resend';
 import { createSupabaseSocialStore } from '../../lib/social-store';
 import { savePost, movePost, duplicatePost, deletePost, publishDue, createMockPublisher } from '../../lib/social-run';
 import { LIMITS, TYPES, PLATFORMS, LATE_MINUTES } from '../../lib/social';
-import { cleanListing, nasWork, applyPrepared, cleanupPlan, cleanedResult, discardPlan, pickable, nasAgeMinutes, listingNeedsSave, ACTIVE, jobVersion, workCopyPlan, applyWorkCopy } from '../../lib/social-nas';
+import { cleanListing, nasWork, applyPrepared, cleanupPlan, cleanedResult, discardPlan, pickable, nasAgeMinutes, listingNeedsSave, ACTIVE, jobVersion, workCopyPlan, askWorkCopies, applyWorkCopy } from '../../lib/social-nas';
 import { cleanSavedLooks } from '../../lib/social-edit';
 import { asciiName, STORAGE_MAX_BYTES } from '../../lib/social-prep';
 import { connect, publicMeta, tokenCare, createMetaPublisher } from '../../lib/social-meta';
@@ -91,18 +91,12 @@ export default async function handler(req, res) {
         }
         else if (action === 'nas_want') {
             // the photo editor asks for the editing copy of NAS pictures; the NAS job makes them on its next round
-            const want = await store.kvGet('nas_want', {}), work = await store.kvGet('nas_work', {});
             // the editor asks again every few seconds while it waits: only a change is written
-            let wantChanged = false, workChanged = false;
-            for (const f of (Array.isArray(body.files) ? body.files : []).slice(0, 20).map((x) => String(x).slice(0, 300))) {
-                if (!f || /[\\/]/.test(f) || (work[f] && work[f].url)) continue;
-                if (!want[f]) { want[f] = now.toISOString(); wantChanged = true; }
-                if (work[f]) { delete work[f]; workChanged = true; }
-            }
-            if (wantChanged) await store.kvSet('nas_want', want);
-            if (workChanged) await store.kvSet('nas_work', work);
-            if (wantChanged || workChanged) await signal.changed();   // a new wish: the job looks at its next glance
-            out = { ok: true, work };
+            const next = askWorkCopies(await store.kvGet('nas_want', {}), await store.kvGet('nas_work', {}), body.files, body.retry === true, now);
+            if (next.wantChanged) await store.kvSet('nas_want', next.want);
+            if (next.workChanged) await store.kvSet('nas_work', next.work);
+            if (next.wantChanged || next.workChanged) await signal.changed();   // a new wish: the job looks at its next glance
+            out = { ok: true, work: next.work };
         }
         else if (action === 'upload_url') {
             // a one-time address the browser sends the file to directly (files never pass through this function)

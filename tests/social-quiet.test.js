@@ -189,3 +189,31 @@ test('a "something was saved" note that the cache drops is written again', async
   assert.equal(await s.changed(), true);
   assert.equal(m.get('changed'), START);
 });
+
+test('a failed editing copy reaches the editor, and is tried again only when the picture is opened again', () => {
+  const now = new Date(START);
+  // the picture is opened
+  let s = N.askWorkCopies({}, {}, ['a.jpg'], true, now);
+  assert.deepEqual([Object.keys(s.want), s.wantChanged, s.workChanged], [['a.jpg'], true, false]);
+  // the NAS job could not make the copy
+  let after = N.applyWorkCopy(s.want, s.work, { file: 'a.jpg', error: 'The editing copy could not be made: broken file' }, now);
+  // the editor's repeat ask sees the failure, asks for nothing, writes nothing
+  s = N.askWorkCopies(after.want, after.work, ['a.jpg'], false, now);
+  assert.equal(s.work['a.jpg'].error, 'The editing copy could not be made: broken file');
+  assert.deepEqual([s.want, s.wantChanged, s.workChanged], [{}, false, false]);
+  // opened again: one new try
+  s = N.askWorkCopies(after.want, after.work, ['a.jpg'], true, now);
+  assert.equal(s.work['a.jpg'], undefined);
+  assert.deepEqual([Object.keys(s.want), s.wantChanged, s.workChanged], [['a.jpg'], true, true]);
+  // a finished copy is never asked for again, and a repeat ask while the job is working changes nothing
+  after = N.applyWorkCopy(s.want, s.work, { file: 'a.jpg', url: 'https://x/a-work.jpg' }, now);
+  for (const retry of [true, false]) assert.equal(N.askWorkCopies(after.want, after.work, ['a.jpg'], retry, now).wantChanged, false);
+  const waiting = N.askWorkCopies({ 'b.jpg': 'earlier' }, {}, ['b.jpg'], false, now);
+  assert.deepEqual([waiting.want['b.jpg'], waiting.wantChanged, waiting.workChanged], ['earlier', false, false]);
+  assert.deepEqual(N.askWorkCopies({}, {}, ['../x.jpg', ''], true, now).want, {});
+});
+
+test('the editor marks only its first ask as a retry', () => {
+  const editor = fs.readFileSync(path.join(__dirname, '..', 'components', 'tabs', 'SocialPhotoEditor.js'), 'utf8');
+  assert.match(editor, /action: 'nas_want', files: \[media\.nasFile\], retry: tries === 0/);
+});

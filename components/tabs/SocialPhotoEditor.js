@@ -137,7 +137,7 @@ export default function SocialPhotoEditor({ media, postType, photoCount = 1, api
       try {
         if (media.source !== 'nas') { await open(media.original || media.url); return; }
         for (let tries = 0; !stop; tries++) {
-          const d = await api({ action: 'nas_want', files: [media.nasFile] });
+          const d = await api({ action: 'nas_want', files: [media.nasFile], retry: tries === 0 });   // only the first ask retries a failed copy
           const w = d && d.work && d.work[media.nasFile];
           if (w && w.url) { await open(w.url, w.origW, w.origH); return; }
           if (w && w.error) throw new Error(w.error);
