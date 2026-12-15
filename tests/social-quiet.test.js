@@ -182,3 +182,10 @@ test('without a cache that all server copies share, the answer stays blind (neve
     assert.ok((await s.peek()).changedAt > 0);
   } finally { delete globalThis[key]; }
 });
+
+test('a "something was saved" note that the cache drops is written again', async () => {
+  const m = new Map(); let drop = 2;
+  const s = createSignal({ get: async (k) => m.get(k) ?? null, set: async (k, v) => { if (drop-- > 0) return; m.set(k, v); } }, () => START);
+  assert.equal(await s.changed(), true);
+  assert.equal(m.get('changed'), START);
+});
