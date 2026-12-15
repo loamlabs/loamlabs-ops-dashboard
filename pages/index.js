@@ -16,6 +16,7 @@ import ShopHealth from '../components/tabs/ShopHealth';
 import OrderSheet from '../components/tabs/OrderSheet';
 import CurrencyPricing from '../components/tabs/CurrencyPricing';
 import Social from '../components/tabs/Social';
+import { shouldReload, LOOK_EVERY_MS } from '../lib/rules-reload';
 
 const COMPONENT_SUGGESTIONS = {};
 
@@ -71,6 +72,7 @@ function SidebarLink({ icon, label, active, onClick, badge, badgeOnClick }) {
 
 export default function OpsDashboard() {
   const lastFetchedRef = useRef(0);
+  const triedFetchRef = useRef(0);   // the last reload of the rules that was started (see lib/rules-reload.js)
   const [editingRule, setEditingRule] = useState(null);
   const [activeTab, setActiveTab] = useState('vendors');
   const [rules, setRules] = useState([]);
@@ -688,6 +690,7 @@ return { isValid: missing.length === 0, missingFields: missing };
   const fetchRules = async (passToUse) => {
     const auth = passToUse || password;
     if (!auth) return;
+    triedFetchRef.current = Date.now();
     setLoading(true);
     try {
       const res = await fetch('/api/get-rules', { headers: { 'x-dashboard-auth': auth } });
@@ -816,36 +819,24 @@ return { isValid: missing.length === 0, missingFields: missing };
     try { localStorage.removeItem('ll_lib_unsaved_v1'); } catch (e) { /* ignore */ }
   };
 
-  // 3. Smart Tab-Aware Data Refresh (Pauses completely when tab is hidden/inactive)
+  // 3. The rules reload by themselves only on a screen that shows them, and at most every 30 minutes (lib/rules-reload.js).
+  //    The refresh button and every save reload them at once.
   useEffect(() => {
     if (!isAuthorized) return;
-
-    const handleVisibilityOrFocus = () => {
-      if (document.visibilityState === 'visible') {
-        const timeSinceLastFetch = Date.now() - lastFetchedRef.current;
-        // When tab is brought to foreground, refresh if older than 3 minutes
-        if (timeSinceLastFetch > 3 * 60 * 1000) {
-          fetchRules();
-        }
-      }
+    const reloadIfOld = () => {
+      const visible = document.visibilityState === 'visible';
+      if (shouldReload({ tab: activeTab, visible, now: Date.now(), loadedAt: lastFetchedRef.current, triedAt: triedFetchRef.current })) fetchRules();
     };
-
-    // Periodic refresh ONLY executes if the tab is actively visible in foreground
-    const interval = setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        fetchRules();
-      }
-    }, 5 * 60 * 1000); // 5 minutes while active tab
-
-    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
-    window.addEventListener('focus', handleVisibilityOrFocus);
-
+    reloadIfOld();   // coming to a rules screen with an old list
+    const interval = setInterval(reloadIfOld, LOOK_EVERY_MS);
+    document.addEventListener('visibilitychange', reloadIfOld);
+    window.addEventListener('focus', reloadIfOld);
     return () => {
       clearInterval(interval);
-      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
-      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', reloadIfOld);
+      window.removeEventListener('focus', reloadIfOld);
     };
-  }, [isAuthorized]);
+  }, [isAuthorized, activeTab]);
 
   const saveComponentChanges = React.useCallback(async (newArray, tabOverride = null, allowRemoveCount = 0, confirmDelete = false) => {
     const tab = tabOverride || componentTab;
@@ -2380,6 +2371,7 @@ return { isValid: missing.length === 0, missingFields: missing };
       setSelectedLabProducts([]);
       setSelectedLabVariants([]);
       alert("Mass Metafield Sync Complete.");
+      fetchRules();
     } catch (e) {
       console.error(e);
       alert("Error syncing metafields: " + e.message);
