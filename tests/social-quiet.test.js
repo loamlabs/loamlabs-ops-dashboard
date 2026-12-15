@@ -164,3 +164,21 @@ test('the stopped warning waits for three quiet checks, and the database mark is
   assert.equal(N.listingNeedsSave(report(0), report(600), { stillAlive: false }), false);
   assert.equal(N.listingNeedsSave(report(0), report(11), { stillAlive: true }), true);
 });
+
+test('without a cache that all server copies share, the answer stays blind (never a memory of one copy)', async () => {
+  const { vercelSignal } = require('../lib/social-signal');
+  const s = vercelSignal();                                  // the real library, outside Vercel: it has only its own memory
+  await s.changed();
+  assert.equal((await s.peek()).blind, true);
+  assert.equal((await s.peek()).blind, true);
+  assert.equal(await s.jobAt(), 0);
+  // the way Vercel hands a request its shared cache
+  const key = Symbol.for('@vercel/request-context'), m = new Map();
+  globalThis[key] = { get: () => ({ cache: { get: async (k) => m.get(k) ?? null, set: async (k, v) => { m.set(k, v); } } }) };
+  try {
+    assert.equal((await s.peek()).blind, true, 'first look: no mark yet');
+    assert.equal((await s.peek()).blind, false);
+    await s.changed();
+    assert.ok((await s.peek()).changedAt > 0);
+  } finally { delete globalThis[key]; }
+});
