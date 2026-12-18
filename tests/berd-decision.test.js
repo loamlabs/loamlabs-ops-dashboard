@@ -262,3 +262,14 @@ test('Sync Selected from Shopify leaves the Berd column to its dialog (Sync Audi
   assert.deepEqual(w.hubs().filter((x) => x[KEY]).length, 3, 'the library copy is saved');
   assert.equal(w.gh.puts.some((p) => p.name === 'berd-log'), false, 'no log entry for a change that changes nothing in Shopify');
 });
+
+test('the dialog is drawn through a portal on the page body, above every layer, and scrolls itself on a short window', () => {
+  const d = read('components/BerdDecisionDialog.js');
+  assert.ok(d.includes("import { createPortal } from 'react-dom'") && d.includes('createPortal('), 'a portal');
+  assert.ok(d.includes('setHost(document.body)'), 'the target is the page body');
+  assert.ok(d.includes('fixed inset-0 z-[1000]'), 'above the grid header (z-[100]) and every other layer of the dashboard');
+  assert.equal(/className="[^"]*z-\[(80|100)\]/.test(d), false, 'no low layer left on the dialog');
+  assert.ok(d.includes('max-h-[calc(100vh-2rem)] overflow-y-auto'), 'the box scrolls inside a short window');
+  const grid = read('components/ComponentLibraryGrid.js');
+  assert.ok(grid.includes('z-[100]'), 'the grid keeps its own sticky layers (not lowered)');
+});

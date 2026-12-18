@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 // The Berd decision of one hub (custom.berd_compatible + custom.berd_note in Shopify). Opened from the "Berd compatible" cell of the Hubs tab.
 // Shopify is written FIRST by /api/hub-berd, then that hub's rows in hubs.json get the decision only (the reason and the note stay in Shopify: hubs.json is public).
@@ -27,6 +28,10 @@ export default function BerdDecisionDialog({ row, onClose, onApplied }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(null);
+  // The dialog is drawn at the end of the page (a portal), not inside the Component library: the grid's sticky header (z-[100]) and frozen columns sit above anything
+  // that is drawn inside it, so a dialog there ended up behind them. z-[1000] is above every other layer of the dashboard.
+  const [host, setHost] = useState(null);
+  useEffect(() => { setHost(document.body); }, []);
 
   const call = async (url, opts = {}) => { const r = await fetch(url, { headers: authHeader(), ...opts }); const d = await r.json().catch(() => ({})); return { ok: r.ok, status: r.status, data: d }; };
   const load = async () => {
@@ -53,9 +58,10 @@ export default function BerdDecisionDialog({ row, onClose, onApplied }) {
   const apply = () => send({ action: 'apply', decision, code, text }, decision === 'no' ? `Customers will no longer be offered Berd spokes with ${title}. Continue?` : null);
   const undo = () => send({ action: 'undo' }, `Put the previous Berd values back on ${title}?`);
 
-  return (
-    <div className="fixed inset-0 z-[80] bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg p-6" onClick={(e) => e.stopPropagation()}>
+  if (!host) return null;
+  return createPortal(
+    <div className="fixed inset-0 z-[1000] bg-black/40 flex items-center justify-center p-4 overflow-y-auto" onClick={onClose}>
+      <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg p-6 max-h-[calc(100vh-2rem)] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
         <div className="text-[10px] font-black uppercase tracking-widest text-zinc-400">Berd decision</div>
         <div className="text-lg font-black text-zinc-900 mb-1">{title}</div>
         <p className="text-[11px] text-zinc-500 mb-4">Applies to the whole hub (all its variants). The builder reads it from Shopify; <b>no</b> hides Berd spokes for this hub. The reason and note stay in Shopify only; the library keeps just the decision.</p>
@@ -85,6 +91,7 @@ export default function BerdDecisionDialog({ row, onClose, onApplied }) {
           <button type="button" onClick={onClose} className={`${btn} bg-zinc-100 text-zinc-700 hover:bg-zinc-200 ml-auto`}>Close</button>
         </div>
       </div>
-    </div>
+    </div>,
+    host
   );
 }
