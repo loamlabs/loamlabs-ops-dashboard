@@ -1,5 +1,6 @@
 import { FILES, readFile, saveFiles } from '../../lib/components-store';
 import { liveStatusLookup } from '../../lib/shopify-variant-status';
+import { BERD_KEY } from '../../lib/berd-decision';
 
 export const config = { api: { bodyParser: { sizeLimit: '10mb' } } };
 
@@ -35,7 +36,7 @@ export default async function handler(req, res) {
         try {
             // Shopify is only READ here, to refuse deleting rows of retired/draft/missing products
             let statusLookup = null; try { statusLookup = await liveStatusLookup(process.env); } catch (e) { statusLookup = null; }
-            const result = await saveFiles({ repo, pat, changes, baseShas, allowRemove, confirmDelete: confirmDelete === true, statusLookup });
+            const result = await saveFiles({ repo, pat, changes, baseShas, allowRemove, confirmDelete: confirmDelete === true, statusLookup, lockedKeys: [BERD_KEY] });
             return res.status(result.status).json(result.body);
         } catch (e) {
             console.error(e);

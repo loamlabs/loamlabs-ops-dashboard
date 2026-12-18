@@ -1,3 +1,4 @@
+import { BERD_KEY } from '../lib/berd-decision';
 import React, { useState, useEffect, useRef } from 'react';
 import ComponentLibraryGrid from '../components/ComponentLibraryGrid';
 import ReviewChangesModal from '../components/ReviewChangesModal';
@@ -199,6 +200,7 @@ export default function OpsDashboard() {
     { key: 'hub_spoke_hole_diameter', label: 'Metafield: custom.hub_spoke_hole_diameter [number_decimal]', categories: ['HUB'], target: 'product', type: 'number_decimal' },
     { key: 'hub_lacing_policy', label: 'Metafield: custom.hub_lacing_policy [single_line_text_field]', categories: ['HUB'], target: 'product', type: 'single_line_text_field' },
     { key: 'hub_type', label: 'Metafield: custom.hub_type [single_line_text_field]', categories: ['HUB'], target: 'product', type: 'single_line_text_field' },
+    { key: 'berd_compatible', label: 'Metafield: custom.berd_compatible [single_line_text_field]', categories: ['HUB'], target: 'product', type: 'single_line_text_field' },   // Berd decision: Sync Audit compares it with Shopify; edited only through its dialog
     // RIM SPECIFIC JSON FIELDS
     { key: 'nipple_washer_thickness', label: 'Metafield: custom.nipple_washer_thickness [number_decimal]', categories: ['RIM'], target: 'product', type: 'number_decimal' },
     { key: 'rim_spoke_hole_offset', label: 'Metafield: custom.rim_spoke_hole_offset [number_decimal]', categories: ['RIM'], target: 'product', type: 'number_decimal' },
@@ -1095,6 +1097,7 @@ return { isValid: missing.length === 0, missingFields: missing };
                      
                      // Apply proposals from the unified engine
                      Object.entries(evaluation.proposals).forEach(([label, shopVal]) => {
+                        if (label === BERD_KEY) return;   // a Berd mismatch is lined up with the Berd dialog (open it, press Apply: nothing to write to Shopify, the library copy is saved)
                         // We must map label back to technical key for persistence
                         const regEntry = metafieldRegistry.find(r => r.label === label);
                         const techK = regEntry?.key || label;
@@ -1358,6 +1361,8 @@ return { isValid: missing.length === 0, missingFields: missing };
   };
 
   const handleGridEdit = React.useCallback((rowId, colKey, newValue) => {
+    // the Berd decision is changed only through its dialog (it writes Shopify first)
+    if (colKey === BERD_KEY) { showNotification('The Berd decision is set with the Berd button in its cell (it writes Shopify first).', 'warning'); return; }
     // Validation: Check if this column is a dropdown and if the value is allowed
     const options = DROPDOWN_OPTIONS[colKey] || DROPDOWN_OPTIONS[formatColumnTitle(colKey)];
     if (options && newValue !== '' && !options.includes(newValue)) {
@@ -1636,6 +1641,7 @@ return { isValid: missing.length === 0, missingFields: missing };
     else if (newComp.title) newComp.title += " (Copy)";
     if (newComp.id) delete newComp.id;
     if (newComp.ID) delete newComp.ID;
+    delete newComp[BERD_KEY];   // a copy is a new hub: it has no Berd decision yet
     setEditingComponent(newComp);
     setIsDuplicateMode(true);
     setConfirmedFields([]); 
@@ -1827,6 +1833,12 @@ return { isValid: missing.length === 0, missingFields: missing };
       return aN.localeCompare(bN);
     });
   }, [componentData, componentTab, gridAddedRows, gridUnsavedChanges, componentVendorFilter, showMissingOnly, showMismatchesOnly, syncMismatches, getComponentValidation, getComponentUniqueId, componentSearch, componentStatusFilter]);
+
+  // the Berd dialog finished: Shopify is written; mirror the decision on that hub's rows here and take the new file version, so the next normal save does not clash
+  const handleBerdApplied = React.useCallback(({ productId, decision, library, undo }) => {
+    if (!library || !library.saved) { showNotification('Shopify was updated, but the library copy was not saved. Use Sync Selected from Shopify on this hub to line it up.', 'warning'); return; }
+    fetchComponentLibrary && fetchComponentLibrary();   // the server saved hubs.json: reload it (the new version comes with it)
+  }, [fetchComponentLibrary, showNotification]);
 
   const handleCreateNewComponent = React.useCallback((tab) => {
     const activeList = componentData[tab] || [];
@@ -2721,7 +2733,7 @@ return { isValid: missing.length === 0, missingFields: missing };
         ) : activeTab === 'social' ? (
           <Social getAuth={() => password || localStorage.getItem('loam_ops_auth')} />
         ) : activeTab === 'component_library' ? (
-          <ComponentLibrary {...{ componentStatusFilter, setComponentStatusFilter, unsavedCount, discardUnsaved, showNotification, componentLoadError, fetchComponentLibrary, fetchComponentHistory, loadingHistory, handleSyncSpecsFromShopify, loading, selectedComponents, componentTab, handleDiscoverVariantIds, isDiscoveringVariants, Zap, handleAuditShopifySync, isAuditing, handleAddNewRow, handleCreateNewComponent, Edit3, componentData, getComponentUniqueId, syncMismatches, setComponentTab, setComponentVendorFilter, setShowMissingOnly, setShowMismatchesOnly, uniqueVendors, componentVendorFilter, showMissingOnly, showMismatchesOnly, AlertTriangle, componentSearch, setComponentSearch, componentsLoaded, finalFilteredList, Database, ComponentLibraryGrid, setSelectedComponents, gridUnsavedChanges, handleGridEdit, handleGridPaste, componentColumnWidths, startResizing, handleDragStart, handleDragOver, handleDrop, formatColumnTitle, getComponentValidation, toggleComponentSelection, handleRemoveAddedRow, handleDeleteComponent, handleDuplicateComponent, DROPDOWN_OPTIONS, handleEditComponent, saveComponentChanges, focusedCell, setFocusedCell, selectedCells, setSelectedCells, handleClipboardCopy, handleBulkPaste, editingCell, setEditingCell, componentSaving, componentColumnOrder, isComponentDrawerOpen, editingComponent, setIsComponentDrawerOpen, isDuplicateMode, getComponentValue, setEditingComponent, productSyncId, setProductSyncId, isImportingProduct, handleImportProductByID, RefreshCw, MANDATORY_FIELDS, metafieldOptionsMap, spokePolish, isBulkEditDrawerOpen, setIsBulkEditDrawerOpen, bulkEditComponent, setBulkEditComponent, handleBulkEdit }} />
+          <ComponentLibrary {...{ componentStatusFilter, setComponentStatusFilter, unsavedCount, discardUnsaved, showNotification, componentLoadError, fetchComponentLibrary, fetchComponentHistory, loadingHistory, handleSyncSpecsFromShopify, loading, selectedComponents, componentTab, handleDiscoverVariantIds, isDiscoveringVariants, Zap, handleAuditShopifySync, isAuditing, handleAddNewRow, handleCreateNewComponent, Edit3, componentData, getComponentUniqueId, syncMismatches, setComponentTab, setComponentVendorFilter, setShowMissingOnly, setShowMismatchesOnly, uniqueVendors, componentVendorFilter, showMissingOnly, showMismatchesOnly, AlertTriangle, componentSearch, setComponentSearch, componentsLoaded, finalFilteredList, Database, ComponentLibraryGrid, setSelectedComponents, gridUnsavedChanges, handleGridEdit, handleGridPaste, componentColumnWidths, startResizing, handleDragStart, handleDragOver, handleDrop, formatColumnTitle, getComponentValidation, toggleComponentSelection, handleRemoveAddedRow, handleDeleteComponent, handleDuplicateComponent, DROPDOWN_OPTIONS, handleEditComponent, saveComponentChanges, focusedCell, setFocusedCell, selectedCells, setSelectedCells, handleClipboardCopy, handleBulkPaste, editingCell, setEditingCell, componentSaving, componentColumnOrder, isComponentDrawerOpen, editingComponent, setIsComponentDrawerOpen, isDuplicateMode, getComponentValue, setEditingComponent, productSyncId, setProductSyncId, isImportingProduct, handleImportProductByID, RefreshCw, MANDATORY_FIELDS, metafieldOptionsMap, spokePolish, isBulkEditDrawerOpen, setIsBulkEditDrawerOpen, bulkEditComponent, setBulkEditComponent, handleBulkEdit, handleBerdApplied }} />
         ) : null}
 
         {((activeTab === 'product_lab' && (selectedLabProducts.length > 0 || selectedLabVariants.length > 0)) || (activeTab === 'vendors' && selectedRules.length > 0)) && (
