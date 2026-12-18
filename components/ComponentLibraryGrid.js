@@ -1,3 +1,5 @@
+import { BERD_KEY } from '../lib/berd-decision';
+import { BerdCell } from './BerdDecisionDialog';
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   ChevronRight, ChevronDown, CheckCircle, AlertTriangle, 
@@ -122,7 +124,8 @@ const ComponentLibraryGrid = React.memo(({
   handleDeleteComponent,
   handleDuplicateComponent,
   componentColumnOrder,
-  syncMismatches = {}
+  syncMismatches = {},
+  onBerdEdit = () => {}
 }) => {
    const [startWidth, setStartWidth] = useState(0);
    const [pivotCell, setPivotCell] = useState(null);
@@ -195,6 +198,12 @@ const ComponentLibraryGrid = React.memo(({
 
 
      
+     // the Berd decision column is always there on the Hubs tab, even before any row holds a value (it is edited only through its dialog)
+     if (componentTab === 'hubs' && !specCols.includes(BERD_KEY)) {
+       const at = specCols.findIndex(k => /hub_type/i.test(k));
+       specCols.splice(at >= 0 ? at + 1 : specCols.length, 0, BERD_KEY);
+     }
+
      const order = componentColumnOrder?.[componentTab];
      if (order && Array.isArray(order)) {
        specCols.sort((a, b) => {
@@ -575,6 +584,13 @@ const ComponentLibraryGrid = React.memo(({
                   {biologicalCols.slice(2).map(col => {
                     const val = unsaved[col] !== undefined ? unsaved[col] : row[col];
                     const options = DROPDOWN_OPTIONS[col] || DROPDOWN_OPTIONS[formatColumnTitle(col)];
+                    if (col === BERD_KEY) {
+                      return (
+                        <td key={col} className="p-0 border-r border-zinc-50" data-cell-id={`${rowId}|${col}`}>
+                          <BerdCell value={row[BERD_KEY]} linked={!!(row.shopify_variant_id || row['Variant ID'])} onEdit={() => onBerdEdit(row)} />
+                        </td>
+                      );
+                    }
                     
                     return (
                      <td 
