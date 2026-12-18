@@ -1,22 +1,35 @@
 import { BERD_KEY } from '../lib/berd-decision';
 import React, { useState, useEffect, useRef } from 'react';
-import ComponentLibraryGrid from '../components/ComponentLibraryGrid';
-import ReviewChangesModal from '../components/ReviewChangesModal';
+import dynamic from 'next/dynamic';
 import VendorWatcher from '../components/tabs/VendorWatcher';
-import BtiSync from '../components/tabs/BtiSync';
-import ProductLab from '../components/tabs/ProductLab';
 import { RefreshCcw, RefreshCw, Search, Package, ShieldCheck, ShieldAlert, Plus, X, Info, Image as ImageIcon, Loader2, LogOut, ChevronUp, ChevronDown, ChevronRight, Trash2, AlertCircle, AlertTriangle, Zap, ZapOff, DollarSign, Tag, History, Activity, Beaker, Edit3, Edit, Settings, ExternalLink, BarChart, Database, CheckCircle, Layers, Clock, Copy } from 'lucide-react';
-import ComponentLibrary from '../components/tabs/ComponentLibrary';
 import { findLegacyKeys } from '../lib/components-keys';
 import { hydrateRows, rowIdOf } from '../lib/component-rows';
 import { proposeLinksForProduct } from '../lib/link-variants';
 import { countConnections } from '../lib/vendor-connections';
-import Insights from '../components/tabs/Insights';
-import AdminModule from '../components/tabs/AdminModule';
-import ShopHealth from '../components/tabs/ShopHealth';
-import OrderSheet from '../components/tabs/OrderSheet';
-import CurrencyPricing from '../components/tabs/CurrencyPricing';
-import Social from '../components/tabs/Social';
+import { createWarmCache, fetchComponentTabs } from '../lib/component-warm';
+
+// Only the first screen (Vendor Watcher) is in the first download. Every other tab's CODE is its own file, fetched in the background right after the dashboard opens
+// (see "background code" below): clicking a tab then finds its code already here. No data is read by this; the tabs only fetch their data when they are opened.
+const TabLoading = () => <div className="p-10 text-[10px] font-black uppercase tracking-widest text-zinc-400">Loading...</div>;
+const BtiSync = dynamic(() => import('../components/tabs/BtiSync'), { ssr: false, loading: TabLoading });
+const ProductLab = dynamic(() => import('../components/tabs/ProductLab'), { ssr: false, loading: TabLoading });
+const ComponentLibrary = dynamic(() => import('../components/tabs/ComponentLibrary'), { ssr: false, loading: TabLoading });
+const ComponentLibraryGrid = dynamic(() => import('../components/ComponentLibraryGrid'), { ssr: false, loading: TabLoading });
+const ReviewChangesModal = dynamic(() => import('../components/ReviewChangesModal'), { ssr: false });
+const Insights = dynamic(() => import('../components/tabs/Insights'), { ssr: false, loading: TabLoading });
+const AdminModule = dynamic(() => import('../components/tabs/AdminModule'), { ssr: false, loading: TabLoading });
+const ShopHealth = dynamic(() => import('../components/tabs/ShopHealth'), { ssr: false, loading: TabLoading });
+const OrderSheet = dynamic(() => import('../components/tabs/OrderSheet'), { ssr: false, loading: TabLoading });
+const CurrencyPricing = dynamic(() => import('../components/tabs/CurrencyPricing'), { ssr: false, loading: TabLoading });
+const Social = dynamic(() => import('../components/tabs/Social'), { ssr: false, loading: TabLoading });
+// "background code": the same files again, requested once after the dashboard opened. import() only downloads the code; nothing is mounted, so no tab runs and no data is read.
+const BACKGROUND_CODE = [
+  () => import('../components/tabs/ComponentLibrary'), () => import('../components/ComponentLibraryGrid'), () => import('../components/ReviewChangesModal'),
+  () => import('../components/tabs/ProductLab'), () => import('../components/tabs/BtiSync'), () => import('../components/tabs/Insights'),
+  () => import('../components/tabs/ShopHealth'), () => import('../components/tabs/OrderSheet'), () => import('../components/tabs/CurrencyPricing'),
+  () => import('../components/tabs/AdminModule'), () => import('../components/tabs/Social'),
+];
 import { shouldReload, LOOK_EVERY_MS } from '../lib/rules-reload';
 
 const COMPONENT_SUGGESTIONS = {};
@@ -117,6 +130,8 @@ export default function OpsDashboard() {
   const [showDiscrepancyDropdown, setShowDiscrepancyDropdown] = useState(false);
   const [componentData, setComponentData] = useState({ hubs: [], rims: [], spokes: [], nipples: [] });
   const [componentsLoaded, setComponentsLoaded] = useState(false);
+  const warmCacheRef = useRef(null);
+  if (warmCacheRef.current === null) warmCacheRef.current = createWarmCache();
   const [componentShas, setComponentShas] = useState({});          // version (sha) of each file as loaded; sent back on save so a stale tab cannot overwrite newer changes
   const [componentLoadError, setComponentLoadError] = useState(null);   // set when a file could not be read: Save stays off, nothing is shown as empty
   const [componentTab, setComponentTab] = useState('rims');
@@ -695,16 +710,16 @@ return { isValid: missing.length === 0, missingFields: missing };
     triedFetchRef.current = Date.now();
     setLoading(true);
     try {
+      // the vendor logos are asked for together with the rules (the same two reads as before, now side by side) and fill in when they arrive: the dashboard no longer waits for them
+      const logosAsked = fetch('/api/get-logos', { headers: { 'x-dashboard-auth': auth } }).then((r) => r.json()).catch(() => ({}));
       const res = await fetch('/api/get-rules', { headers: { 'x-dashboard-auth': auth } });
       if (res.ok) { 
         lastFetchedRef.current = Date.now();
         const data = await res.json();
         setRules(data || []);
         localStorage.setItem('loam_ops_auth', auth);
-        const logoRes = await fetch('/api/get-logos', { headers: { 'x-dashboard-auth': auth } });
-        const logoData = await logoRes.json();
-        setVendorLogos(logoData.savedLogos || []);
         setIsAuthorized(true); 
+        logosAsked.then((logoData) => setVendorLogos((logoData && logoData.savedLogos) || []));
         fetch('/api/active-products', { headers: { 'x-dashboard-auth': auth } }).then(r => r.json()).then(d => { if (Array.isArray(d.ids)) setActiveProductIds(d.ids); }).catch(() => {});   // not awaited: the page never waits for the dots
         fetch('/api/get-metafield-definitions', { headers: { 'x-dashboard-auth': auth } }).then(r => r.json()).then(d => {
            if (d.success) {
@@ -738,25 +753,18 @@ return { isValid: missing.length === 0, missingFields: missing };
     setLoading(false);
   };
 
-  const fetchComponentLibrary = async () => {
+  // opts.useWarm: only the automatic first load when the tab is opened may use the background copy (it is used once, and only if it is fresh);
+  // the refresh button, a reload after a save / undo / Apply / conflict always reads GitHub again.
+  const fetchComponentLibrary = async (opts) => {
       setLoading(true);
       try {
           const auth = password || localStorage.getItem('loam_ops_auth');
           if (!auth) return;
-          console.log(`[Lifecycle] Fetching components...`);
-          const cb = Date.now();
           setComponentLoadError(null);
-          const shasLoaded = {};
-          const fetchTab = async (tab) => {
-              const r = await fetch(`/api/components?tab=${tab}&cb=${cb}`, { headers: { 'x-dashboard-auth': auth } });
-              const d = await r.json().catch(() => ({}));
-              if (!r.ok || !Array.isArray(d[tab])) throw new Error(d.error || `Could not load ${tab} (HTTP ${r.status}).`);
-              shasLoaded[tab] = d.shas && d.shas[tab];
-              return d[tab];
-          };
-
-          const [hubs, rims, spokes, nipples] = await Promise.all(['hubs', 'rims', 'spokes', 'nipples'].map(fetchTab));
-          const data = { hubs, rims, spokes, nipples };
+          const warm = opts && opts.useWarm === true ? warmCacheRef.current.take() : null;
+          if (!warm) warmCacheRef.current.drop();   // a real read starts: nothing warmed before this moment may be used later
+          console.log(warm ? `[Lifecycle] Using the background copy of the components` : `[Lifecycle] Fetching components...`);
+          const { data, shas: shasLoaded } = warm || await fetchComponentTabs({ auth });
           setComponentShas(shasLoaded);
           
           console.log(`[Lifecycle] Fetch SUCCESS. Received tabs: ${Object.keys(data).join(', ')}`);
@@ -796,9 +804,28 @@ return { isValid: missing.length === 0, missingFields: missing };
   useEffect(() => {
     const auth = password || localStorage.getItem('loam_ops_auth');
     if (auth && activeTab === 'component_library' && !componentsLoaded) {
-      fetchComponentLibrary();
+      fetchComponentLibrary({ useWarm: true });
     }
   }, [password, componentsLoaded, activeTab]);
+
+  // 2a. After the dashboard has opened and been left alone for a moment: (1) download the other tabs' CODE, (2) read the Component library from GitHub into a background copy.
+  //     Read only. Nothing here touches Supabase, Shopify or any write, and no tab is mounted (so no tab runs its own loading). Once per sign-in.
+  const backgroundStartedRef = useRef(false);
+  useEffect(() => {
+    if (!isAuthorized || backgroundStartedRef.current) return undefined;
+    backgroundStartedRef.current = true;
+    const timer = setTimeout(() => {
+      if (document.visibilityState === 'hidden') return;   // a tab nobody is looking at is not warmed
+      BACKGROUND_CODE.forEach((load) => { load().catch(() => {}); });
+      const auth = password || localStorage.getItem('loam_ops_auth');
+      if (!auth || componentsLoadedRef.current) return;
+      const cache = warmCacheRef.current; const token = cache.begin();
+      fetchComponentTabs({ auth }).then((copy) => { cache.put(token, copy); }).catch(() => { /* the click will read it the normal way and show any error */ });
+    }, 2500);
+    return () => clearTimeout(timer);
+  }, [isAuthorized]);
+  const componentsLoadedRef = useRef(false);
+  componentsLoadedRef.current = componentsLoaded;
 
   // 2b. Staged (unsaved) library edits survive a refresh: restored once the library has loaded, saved to this browser on every change
   const unsavedRestoredRef = React.useRef(false);
@@ -891,6 +918,7 @@ return { isValid: missing.length === 0, missingFields: missing };
            const { _isNew, ...rest } = item;
            return rest;
         });
+        warmCacheRef.current.drop();
         setComponentData(prev => ({ ...prev, [tab]: hydrateRows(transitionedArray) })); 
         setFocusedCell(null); setSelectedCells([]); setEditingCell(null);
         setIsComponentDrawerOpen(false);
@@ -911,6 +939,7 @@ return { isValid: missing.length === 0, missingFields: missing };
         }
         if (err.code === 'RETIRE_INSTEAD') { showNotification(err.error, 'error'); return false; }
         showNotification((err.code === 'CONFLICT' ? 'Save refused: ' : 'Save Failed: ') + (err.error || 'Unknown error'), 'error');
+        warmCacheRef.current.drop();
         if (err.code === 'CONFLICT') { setComponentsLoaded(false); }   // reload the library (staged edits in the grid are kept)
         return false;
       }
@@ -1837,6 +1866,7 @@ return { isValid: missing.length === 0, missingFields: missing };
   // the Berd dialog finished: Shopify is written; mirror the decision on that hub's rows here and take the new file version, so the next normal save does not clash
   const handleBerdApplied = React.useCallback(({ productId, decision, library, undo }) => {
     if (!library || !library.saved) { showNotification('Shopify was updated, but the library copy was not saved. Use Sync Selected from Shopify on this hub to line it up.', 'warning'); return; }
+    warmCacheRef.current.drop();
     fetchComponentLibrary && fetchComponentLibrary();   // the server saved hubs.json: reload it (the new version comes with it)
   }, [fetchComponentLibrary, showNotification]);
 
