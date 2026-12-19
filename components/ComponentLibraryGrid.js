@@ -90,6 +90,41 @@ const EditableCell = React.memo(({
   );
 });
 
+const FIRST_ROWS = 100;   // rows built in the first step
+const MORE_ROWS = 100;    // rows added per following step
+
+// The tab used to build every row (1,600 hub rows = about 260,000 page elements) before it showed anything. Now the first rows are built at once and the rest follow in small
+// steps right behind, so the grid appears at once and is complete a moment later. Only the BUILDING is staged: the list, selection, filters, Select all, edits, paste and saves
+// all work on the whole list as before. The steps live in this small component, so the grid itself does not re-render on each step; rows already built are kept as they are
+// (the same elements, so React skips them) until the grid re-renders for a real reason (a new list, a selection, an edit...), and then every row is rebuilt as before.
+function StagedRows({ tab, rows, renderRow }) {
+  const [state, setState] = useState({ tab, n: FIRST_ROWS });
+  const limit = state.tab === tab ? state.n : FIRST_ROWS;   // a different sub-tab starts small again
+  const cache = useRef({ renderRow: null, rows: null, chunks: [] });
+  if (cache.current.renderRow !== renderRow || cache.current.rows !== rows) cache.current = { renderRow, rows, chunks: [] };
+  useEffect(() => {
+    if (limit >= rows.length) return undefined;
+    const timer = setTimeout(() => setState({ tab, n: limit + MORE_ROWS }), 30);
+    return () => clearTimeout(timer);
+  }, [limit, rows.length, tab]);
+  const shown = Math.min(limit, rows.length);
+  const out = [];
+  let k = 0;
+  for (let start = 0; start < shown; k += 1) {
+    const end = Math.min(k === 0 ? FIRST_ROWS : start + MORE_ROWS, shown);
+    const cached = cache.current.chunks[k];
+    if (cached && cached.end === end) out.push(...cached.elements);
+    else {
+      const elements = [];
+      for (let i = start; i < end; i += 1) elements.push(renderRow(rows[i], i));
+      cache.current.chunks[k] = { end, elements };
+      out.push(...elements);
+    }
+    start = end;
+  }
+  return <>{out}</>;
+}
+
 const ComponentLibraryGrid = React.memo(({
   componentTab,
   finalFilteredList,
@@ -130,6 +165,7 @@ const ComponentLibraryGrid = React.memo(({
    const [startWidth, setStartWidth] = useState(0);
    const [pivotCell, setPivotCell] = useState(null);
    const scrollRef = useRef(null);
+
 
    // a shift-click anchor that points at a row that is gone (after a save or a new filter) must not linger
    useEffect(() => {
@@ -491,7 +527,7 @@ const ComponentLibraryGrid = React.memo(({
             </tr>
           </thead>
           <tbody className="divide-y divide-zinc-100">
-            {finalFilteredList.map((row, i) => {
+            <StagedRows tab={componentTab} rows={finalFilteredList} renderRow={(row, i) => {
               if (!row) return null;
               const rowId = row._rid || getComponentUniqueId(row);
               const isSelected = selectedComponents.includes(rowId);
@@ -620,7 +656,7 @@ const ComponentLibraryGrid = React.memo(({
                   })}
                 </tr>
               );
-            })}
+            }} />
           </tbody>
         </table>
       </div>
