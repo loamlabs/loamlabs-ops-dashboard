@@ -71,7 +71,7 @@ function HealthCard({ title, count, subtitle, icon }) {
 
 function SidebarLink({ icon, label, active, onClick, badge, badgeOnClick }) {
   return (
-    <button onClick={onClick} className={`relative w-full flex items-center gap-4 p-4 rounded-2xl transition-all font-black text-xs uppercase tracking-tight ${active ? 'bg-white text-black shadow-xl scale-[1.03]' : 'hover:bg-zinc-900 text-zinc-600'}`}>
+    <button onClick={onClick} className={`relative w-full flex items-center gap-4 p-4 rounded-2xl transition-all font-black text-xs uppercase tracking-tight ${active ? 'bg-white text-black shadow-xl scale-[1.03]' : 'hover:bg-zinc-800 hover:text-white text-zinc-300'}`}>
       {icon} {label}
       {badge && (
         <div 

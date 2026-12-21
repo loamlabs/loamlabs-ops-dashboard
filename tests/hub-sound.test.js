@@ -66,14 +66,14 @@ test('the library rear hub ids: Rear rows only, not retired, each product once',
 });
 
 // --- the server, with a fake Shopify -----------------------------------------------------------------------------------------------------------------------------------
-function fakeShopify({ scopes = ['read_products', 'write_products', 'read_files', 'write_files'], defs = ['hub_sound', 'hub_sound_source', 'hub_sound_not_needed'], withSound = false, denyUrl = false } = {}) {
+function fakeShopify({ scopes = ['read_products', 'write_products', 'read_files', 'write_files'], defs = ['hub_sound', 'hub_sound_source', 'hub_sound_not_needed'], withSound = false, denyUrl = false, appTitle = 'LoamLabs Vendor Watcher' } = {}) {
   const calls = [];
   const node = (id, extra = {}) => ({ id: `gid://shopify/Product/${id}`, title: 'Hope Pro5 Rear Hub', status: 'ACTIVE', vendor: 'Hope', tags: ['component:hub'], variants: { nodes: [{ fh: { value: '["XD"]' } }] },
     sound: withSound ? { value: 'gid://shopify/GenericFile/9', reference: { url: 'https://cdn.example/a.mp3' } } : null, source: withSound ? { value: 'mine' } : null, notNeeded: null, ...extra });
   const gql = async (q, v) => {
     calls.push((/nodes\(ids/.test(q) ? 'READ_NODES' : q.trim().split(/[\s({]/).slice(0, 2).join(' ')) + (/mutation/.test(q) ? ' [MUTATION]' : ''));
     if (/nodes\(ids/.test(q)) { if (denyUrl && /GenericFile/.test(q)) return { errors: [{ message: 'Access denied for reference field' }] }; return { data: { nodes: v.ids.map((id) => node(id.split('/').pop())) } }; }
-    if (/accessScopes/.test(q)) return { data: { currentAppInstallation: { accessScopes: scopes.map((handle) => ({ handle })) } } };
+    if (/accessScopes/.test(q)) return { data: { currentAppInstallation: { app: { title: appTitle }, accessScopes: scopes.map((handle) => ({ handle })) } } };
     if (/metafieldDefinitions/.test(q)) return { data: { metafieldDefinitions: { nodes: defs.map((key) => ({ key })) } } };
     if (/product\(id/.test(q)) return { data: { product: node(v.id.split('/').pop()) } };
     if (/stagedUploadsCreate/.test(q)) return { data: { stagedUploadsCreate: { stagedTargets: [{ url: 'https://up.example', resourceUrl: 'https://up.example/f', parameters: [{ name: 'k', value: 'v' }] }], userErrors: [] } } };
@@ -198,4 +198,73 @@ test('copy: refused when switched off, with no source clip, onto itself, or with
 test('copy: a clip with no mark is copied as borrowed; remove still only clears the fields (the file stays for the other hubs)', async () => {
   const f = copyStore({ src: {} }); await cp(f, { targets: ['12'] }); assert.equal(f.writes.find((m) => m.key === 'hub_sound_source').value, 'borrowed');
   const api = read('lib/hub-sound-api.js'); assert.equal(/fileDelete/.test(api), false, 'a file is never deleted');
+});
+
+// --- upload and menu fix ---------------------------------------------------------------------------------------------------------------------------------------------
+const SAMPLE = path.join(__dirname, '..', '..', 'loamlabs-system-builder', 'data', 'hub_sound_tab', 'Solix_hub_audio.mp3');
+const sampleSize = fs.existsSync(SAMPLE) ? fs.statSync(SAMPLE).size : 149 * 1024;   // the 9.5 second, 149 KB sample from the job; its size is used when the file is not on this machine
+const post = (f, body, on = true) => handleHubSound({ method: 'POST', env: env(on), headers: H1, gql: f.gql, body });
+
+test('lock reasons: switched off, fields missing, or open', () => {
+  assert.match(H.lockReason({ enabled: false, fieldsReady: true }), /switched off, so nothing was saved/);
+  assert.match(H.lockReason({ enabled: true, fieldsReady: false }), /Create the fields first/);
+  assert.equal(H.lockReason({ enabled: true, fieldsReady: true }), '');
+  assert.equal(H.lockReason(null), '');
+});
+
+test('switch off: every control refuses and writes nothing (Upload is refused at the staging step too)', async () => {
+  const f = fakeShopify({ withSound: true });
+  const bodies = [{ action: 'stage', productId: '11', filename: 'Solix_hub_audio.mp3', size: sampleSize, mime: 'audio/mpeg' }, { action: 'attach', productId: '11', resourceUrl: 'https://x', confirmReplace: true }, { action: 'source', productId: '11', source: 'mine' }, { action: 'not_needed', productId: '11', value: true }, { action: 'remove', productId: '11' }, { action: 'copy', productId: '11', targets: ['12'], confirmReplace: true }];
+  for (const body of bodies) { const r = await post(f, body, false); assert.equal(r.body.ok, false); assert.equal(r.body.switchedOff, true); assert.match(r.body.message, /switched off/); }
+  assert.equal(f.calls.length, 0);
+});
+
+test('switch on: the sample mp3 uploads (stage, then file + three fields), and No sound needed saves', async () => {
+  assert.equal(H.checkFile({ name: 'Solix_hub_audio.mp3', size: sampleSize, type: 'audio/mpeg' }).ok, true);
+  const f = fakeShopify();
+  const st = await post(f, { action: 'stage', productId: '11', filename: 'Solix_hub_audio.mp3', size: sampleSize, mime: 'audio/mpeg' }); assert.equal(st.body.ok, true);
+  const at = await post(f, { action: 'attach', productId: '11', resourceUrl: st.body.target.resourceUrl, filename: 'Solix_hub_audio.mp3', source: 'borrowed' });
+  assert.equal(at.body.ok, true); assert.equal(at.body.source, 'borrowed');
+  const nn = await post(f, { action: 'not_needed', productId: '12', value: true }); assert.equal(nn.body.ok, true);
+  assert.equal(f.mutations().length, 4, 'stage, file record, the three fields, and the not-needed box');
+});
+
+test('a too-big file is refused with a message; a too-long clip is warned and the page asks before uploading', async () => {
+  const big = H.checkFile({ name: 'x.mp3', size: 3 * 1024 * 1024, type: 'audio/mpeg' }); assert.equal(big.ok, false); assert.match(big.error, /limit is 2 MB/);
+  const f = fakeShopify(); const r = await post(f, { action: 'stage', productId: '11', filename: 'x.mp3', size: 3 * 1024 * 1024 }); assert.equal(r.status, 422); assert.equal(f.mutations().length, 0);
+  assert.match(H.lengthWarning(40), /40 seconds/); assert.equal(H.lengthWarning(9.5), '');
+  const ui = read('components/tabs/HubSound.js'); assert.match(ui, /Upload it anyway\?/); assert.match(ui, /not uploaded \(/);
+});
+
+test('fields missing: the page says so; the controls show "Create the fields first"', () => {
+  assert.match(H.lockReason({ enabled: true, fieldsReady: false }), /^Create the fields first/);
+  const ui = read('components/tabs/HubSound.js'); assert.match(ui, /const lock = H\.lockReason\(view\)/);
+});
+
+test('the app name and the missing scopes come from Shopify (no secrets) and clear once the scopes are added', async () => {
+  const f = fakeShopify({ scopes: ['read_products', 'write_products'] }); const r = await run(f, { method: 'GET' });
+  assert.equal(r.body.appName, 'LoamLabs Vendor Watcher'); assert.deepEqual(r.body.missingScopes, ['read_files', 'write_files']); assert.equal(r.body.canUpload, false);
+  assert.equal(H.scopeNotice(r.body), 'Connected as: LoamLabs Vendor Watcher. Has: read_products, write_products. Missing: read_files, write_files. Uploads are refused until the app has those; add them to this app (your action), then press Refresh.');
+  const ok = await run(fakeShopify(), { method: 'GET' }); assert.equal(ok.body.canUpload, true); assert.deepEqual(ok.body.missingScopes, []); assert.equal(H.scopeNotice(ok.body), '');
+  assert.equal(JSON.stringify(r.body).includes('client'), false);
+  assert.match(read('lib/hub-sound-api.js'), /currentAppInstallation \{ app \{ title \} accessScopes/);
+});
+
+test('an ACCESS_DENIED from Shopify is explained in plain words first, the raw text stays below; long errors are not cut', () => {
+  const raw = 'Access denied for stagedUploadsCreate field. Required access: write_files access scope. ' + 'x'.repeat(300);
+  const e = H.explainError(raw); assert.equal(e.plain, 'Shopify refused: the app has no permission for files. See the yellow notice.'); assert.equal(e.raw, raw);
+  assert.deepEqual(H.explainError('Could not do it'), { plain: 'Could not do it', raw: '' });
+  const ui = read('components/tabs/HubSound.js'); assert.match(ui, /overflow-wrap:anywhere/); assert.match(ui, /whitespace-pre-wrap/);
+});
+
+test('the page never goes silent: the switch is checked before the file picker opens, the picker resets, the box reverts on failure', () => {
+  const ui = read('components/tabs/HubSound.js');
+  assert.match(ui, /const chooseFile = \(r\) => \{ if \(guard\(r\)\) return;/, 'switch checked BEFORE the picker');
+  assert.match(ui, /input\.value = ''/); assert.match(ui, /Uploading \$\{file\.name\}/);
+  assert.match(ui, /if \(guard\(r\)\) return;   \/\/ switched off/); assert.match(ui, /delete n\[r\.id\]/);
+  assert.match(ui, /rowNote && rowNote\.id === r\.id/);
+});
+
+test('sidebar: inactive menu labels are light enough on the black sidebar', () => {
+  const idx = read('pages/index.js'); assert.match(idx, /hover:bg-zinc-800 hover:text-white text-zinc-300/); assert.equal(/hover:bg-zinc-900 text-zinc-600/.test(idx), false);
 });
