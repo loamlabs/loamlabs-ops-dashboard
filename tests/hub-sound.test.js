@@ -148,3 +148,54 @@ test('page: the tab is in the sidebar, loads only on click (never in the backgro
   assert.equal(/HubSound/.test(bg), false);
   assert.equal(/supabase/i.test((read('components/tabs/HubSound.js') + read('pages/api/hub-sound.js')).replace(/\/\/[^\n]*/g, '')), false);
 });
+
+// --- copy a clip to another hub (the Centerlock / 6-Bolt twin) ---------------------------------------------------------------------------------------------------------
+test('copy picker order: the likely twin (same maker and model, other brake interface) first, the rest by maker', () => {
+  const r = (id, vendor, title) => ({ id, vendor, title, status: 'none' });
+  const list = [r('1', 'Hope', 'Hope Pro5 Rear Hub - 6-Bolt'), r('2', 'Hope', 'Hope Pro5 Rear Hub - Centerlock'), r('3', 'Hope', 'Hope Pro4 Rear Hub - Centerlock'), r('4', 'DT Swiss', 'DT Swiss 350 Rear Hub - Centerlock'), r('5', 'DT Swiss', 'DT Swiss 350 Rear Hub - 6-Bolt')];
+  assert.deepEqual(H.copyTargets(list, list[0]).map((x) => x.id + (x.twin ? '*' : '')), ['2*', '5', '4', '3']);
+  assert.deepEqual(H.copyTargets(list, list[3]).map((x) => x.id + (x.twin ? '*' : '')), ['5*', '3', '1', '2']);
+  assert.equal(H.copyTargets(list, list[0]).some((x) => x.id === '1'), false, 'never itself');
+  assert.equal(H.copyTargets(list, r('9', 'Chris King', 'Chris King R45 Rear Hub')).some((x) => x.twin), false);
+});
+
+function copyStore({ sound = { '11': 'gid://shopify/GenericFile/9' }, src = { '11': 'mine' } } = {}) {
+  const calls = [], writes = [];
+  const gql = async (q, v) => {
+    calls.push(q);
+    if (/product\(id/.test(q)) { const id = v.id.split('/').pop(); return { data: { product: { id: v.id, title: 'Hub ' + id, sound: sound[id] ? { value: sound[id] } : null, source: src[id] ? { value: src[id] } : null } } }; }
+    if (/metafieldsSet/.test(q)) { writes.push(...v.m); return { data: { metafieldsSet: { userErrors: [] } } }; }
+    throw new Error('unexpected ' + q.slice(0, 40));
+  };
+  return { gql, calls, writes };
+}
+const cp = (f, body, on = true) => handleHubSound({ method: 'POST', env: env(on), headers: H1, gql: f.gql, body: { action: 'copy', productId: '11', ...body } });
+
+test('copy: to one hub and to several; the same file is used, the mark is copied, only the three fields are written, the source is untouched', async () => {
+  const f = copyStore(); const r = await cp(f, { targets: ['12', '13'] });
+  assert.equal(r.body.ok, true); assert.equal(r.body.copied, 2);
+  assert.equal(f.writes.length, 6); assert.ok(f.writes.every((m) => ['hub_sound', 'hub_sound_source', 'hub_sound_not_needed'].includes(m.key)));
+  assert.ok(f.writes.filter((m) => m.key === 'hub_sound').every((m) => m.value === 'gid://shopify/GenericFile/9' && m.type === 'file_reference'), 'the SAME file, no new upload');
+  assert.ok(f.writes.filter((m) => m.key === 'hub_sound_source').every((m) => m.value === 'mine'));
+  assert.ok(f.writes.filter((m) => m.key === 'hub_sound_not_needed').every((m) => m.value === 'false'));
+  assert.ok(f.writes.every((m) => /Product\/(12|13)$/.test(m.ownerId)), 'the source (11) is never written');
+  assert.equal(f.calls.some((q) => /fileCreate|stagedUploads|metafieldsDelete/.test(q)), false);
+  const one = copyStore(); assert.equal((await cp(one, { targets: ['12'] })).body.copied, 1);
+});
+
+test('copy: over an existing clip it is refused without the confirmation, allowed with it', async () => {
+  const f = copyStore({ sound: { '11': 'gid://shopify/GenericFile/9', '12': 'gid://shopify/GenericFile/5' } });
+  const no = await cp(f, { targets: ['12', '13'] }); assert.equal(no.status, 409); assert.equal(no.body.needsConfirm, true); assert.deepEqual(no.body.replacing, ['Hub 12']); assert.equal(f.writes.length, 0, 'nothing written, not even the free target');
+  const yes = await cp(f, { targets: ['12', '13'], confirmReplace: true }); assert.equal(yes.body.ok, true); assert.equal(f.writes.length, 6);
+});
+
+test('copy: refused when switched off, with no source clip, onto itself, or with no targets', async () => {
+  const off = copyStore(); const a = await cp(off, { targets: ['12'] }, false); assert.equal(a.body.switchedOff, true); assert.equal(off.calls.length, 0);
+  const none = copyStore({ sound: {} }); assert.equal((await cp(none, { targets: ['12'] })).status, 422); assert.equal(none.writes.length, 0);
+  const f = copyStore(); assert.equal((await cp(f, { targets: ['11'] })).status, 422); assert.equal((await cp(f, { targets: [] })).status, 422); assert.equal(f.writes.length, 0);
+});
+
+test('copy: a clip with no mark is copied as borrowed; remove still only clears the fields (the file stays for the other hubs)', async () => {
+  const f = copyStore({ src: {} }); await cp(f, { targets: ['12'] }); assert.equal(f.writes.find((m) => m.key === 'hub_sound_source').value, 'borrowed');
+  const api = read('lib/hub-sound-api.js'); assert.equal(/fileDelete/.test(api), false, 'a file is never deleted');
+});
