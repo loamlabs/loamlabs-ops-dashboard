@@ -171,7 +171,7 @@ export default function HubSound({ getAuth }) {
         {shown.length === 0 && <div className="p-8 text-zinc-400 text-sm font-bold">No hubs in this list.</div>}
         {shown.map((r) => (
           <div key={r.id} className="flex flex-wrap items-center gap-3 p-4 border-b border-zinc-100 last:border-0">
-            <div className="w-40 text-[10px] font-black uppercase text-zinc-500 tracking-widest">{r.vendor}</div>
+            <div className="w-40 text-[10px] font-black uppercase text-zinc-500 tracking-widest">{r.vendor}{r.system && <span className="ml-1 px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800">System</span>}</div>
             <div className="flex-grow min-w-[260px] font-bold text-sm text-zinc-900">{r.title}</div>
             <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase ${CHIP_STYLE[r.status]}`}>{H.CHIP_LABELS[r.status]}</span>
             <button disabled={!r.hasSound} onClick={() => play(r)} className={`${btn} border-zinc-300 bg-white`} title={r.hasSound ? 'Play the clip' : 'No clip'}>{playing === r.id ? <Pause size={12} className="inline" /> : <Play size={12} className="inline" />}</button>
@@ -203,7 +203,7 @@ export default function HubSound({ getAuth }) {
               {H.copyTargets(rows, copyFrom).map((x) => (
                 <label key={x.id} className="flex items-center gap-3 p-3 cursor-pointer hover:bg-zinc-50">
                   <input type="checkbox" checked={!!picked[x.id]} onChange={(e) => setPicked((p) => ({ ...p, [x.id]: e.target.checked }))} />
-                  <div className="flex-grow"><div className="text-[10px] font-black uppercase text-zinc-400 tracking-widest">{x.vendor}{x.twin ? ' · likely twin' : ''}</div><div className="text-sm font-bold">{x.title}</div></div>
+                  <div className="flex-grow"><div className="text-[10px] font-black uppercase text-zinc-400 tracking-widest">{x.vendor}{x.system ? ' · System' : ''}{x.twin ? ' · likely twin' : ''}</div><div className="text-sm font-bold">{x.title}</div></div>
                   <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase ${CHIP_STYLE[x.status]}`}>{H.CHIP_LABELS[x.status]}</span>
                 </label>
               ))}
