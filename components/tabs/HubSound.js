@@ -23,6 +23,8 @@ export default function HubSound({ getAuth }) {
   const [search, setSearch] = useState('');
   const [playing, setPlaying] = useState('');
   const audioRef = useRef(null);
+  const [copyFrom, setCopyFrom] = useState(null);   // the row whose clip is being copied
+  const [picked, setPicked] = useState({});
   const pickFor = useRef(null); const fileInput = useRef(null);
 
   const call = useCallback(async (body) => {
@@ -59,6 +61,23 @@ export default function HubSound({ getAuth }) {
     setBusy('');
     if (data.ok) { setNote({ kind: 'ok', text: okText }); await load(); return true; }
     setNote({ kind: 'bad', text: data.message || data.error || 'The change failed.' }); return false;
+  };
+
+  const openCopy = (r) => {
+    if (off) { setNote({ kind: 'warn', text: 'Copying is switched off (HUB_SOUND_WRITE_ENABLED is not on). Nothing was changed.' }); return; }
+    const t = H.copyTargets(rows, r); setPicked(Object.fromEntries(t.filter((x) => x.twin).map((x) => [x.id, true]))); setCopyFrom(r);
+  };
+  const doCopy = async () => {
+    const r = copyFrom, targets = H.copyTargets(rows, r).filter((x) => picked[x.id]);
+    if (!targets.length) { setNote({ kind: 'bad', text: 'Tick at least one hub to copy to.' }); return; }
+    const replacing = targets.filter((x) => x.hasSound);
+    const msg = `Copy the clip of ${r.title} to:\n${targets.map((x) => '- ' + x.title + (x.hasSound ? '  (its clip will be REPLACED)' : '')).join('\n')}\n\nThe same file is used; nothing is uploaded again.`;
+    if (!window.confirm(msg)) return;
+    setBusy(r.id); setNote(null);
+    const { data } = await call({ action: 'copy', productId: r.id, targets: targets.map((x) => x.id), confirmReplace: replacing.length > 0 });
+    setBusy(''); setCopyFrom(null);
+    if (data.ok) { setNote({ kind: 'ok', text: `${r.title}: clip copied to ${data.copied} hub${data.copied === 1 ? '' : 's'}, marked ${data.source === 'mine' ? 'Mine' : 'Borrowed'}.` }); await load(); }
+    else setNote({ kind: 'bad', text: data.message || data.error || 'The copy failed.' });
   };
 
   const chooseFile = (r) => { pickFor.current = r; if (fileInput.current) { fileInput.current.value = ''; fileInput.current.click(); } };
@@ -143,6 +162,7 @@ export default function HubSound({ getAuth }) {
             <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase ${CHIP_STYLE[r.status]}`}>{H.CHIP_LABELS[r.status]}</span>
             <button disabled={!r.hasSound} onClick={() => play(r)} className={`${btn} border-zinc-300 bg-white`} title={r.hasSound ? 'Play the clip' : 'No clip'}>{playing === r.id ? <Pause size={12} className="inline" /> : <Play size={12} className="inline" />}</button>
             <button disabled={busy === r.id} onClick={() => chooseFile(r)} className={`${btn} border-zinc-300 bg-white`}><Upload size={12} className="inline mr-1" />{r.hasSound ? 'Replace' : 'Upload'}</button>
+            <button disabled={!r.hasSound || busy === r.id} onClick={() => openCopy(r)} className={`${btn} border-zinc-300 bg-white`} title="Copy this clip to another hub (the same file is used)"><Copy size={12} className="inline mr-1" />Copy clip to...</button>
             <div className="flex rounded-xl overflow-hidden border border-zinc-300">
               {H.SOURCES.map((s) => <button key={s} disabled={!r.hasSound || busy === r.id} onClick={() => r.source !== s && act(r, { action: 'source', source: s }, `${r.title}: marked ${s === 'mine' ? 'Mine' : 'Borrowed'}.`)} className={`px-3 py-2 text-[10px] font-black uppercase disabled:opacity-40 ${r.source === s ? 'bg-black text-white' : 'bg-white text-zinc-600'}`}>{s === 'mine' ? 'Mine' : 'Borrowed'}</button>)}
             </div>
@@ -151,6 +171,25 @@ export default function HubSound({ getAuth }) {
           </div>
         ))}
       </div>
+      {copyFrom && (
+        <div className="fixed inset-0 z-[1000] bg-black/40 flex items-center justify-center p-4" onClick={() => setCopyFrom(null)}>
+          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-xl p-6 max-h-[85vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
+            <div className="text-[10px] font-black uppercase tracking-widest text-zinc-400">Copy clip to...</div>
+            <div className="text-lg font-black mb-1">{copyFrom.title}</div>
+            <div className="text-[11px] text-zinc-500 mb-3">The same clip file is used (nothing is uploaded again) and the Mine / Borrowed mark is copied. The likely twin is ticked.</div>
+            <div className="overflow-y-auto border border-zinc-200 rounded-2xl divide-y divide-zinc-100">
+              {H.copyTargets(rows, copyFrom).map((x) => (
+                <label key={x.id} className="flex items-center gap-3 p-3 cursor-pointer hover:bg-zinc-50">
+                  <input type="checkbox" checked={!!picked[x.id]} onChange={(e) => setPicked((p) => ({ ...p, [x.id]: e.target.checked }))} />
+                  <div className="flex-grow"><div className="text-[10px] font-black uppercase text-zinc-400 tracking-widest">{x.vendor}{x.twin ? ' · likely twin' : ''}</div><div className="text-sm font-bold">{x.title}</div></div>
+                  <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase ${CHIP_STYLE[x.status]}`}>{H.CHIP_LABELS[x.status]}</span>
+                </label>
+              ))}
+            </div>
+            <div className="mt-4 flex gap-2"><button onClick={doCopy} className={`${btn} bg-black text-white border-black`}>Copy to {Object.values(picked).filter(Boolean).length} hub(s)</button><button onClick={() => setCopyFrom(null)} className={`${btn} ml-auto border-zinc-300 bg-white`}>Cancel</button></div>
+          </div>
+        </div>
+      )}
       <div className="mt-3 text-[10px] text-zinc-400 font-bold uppercase tracking-widest"><Volume2 size={11} className="inline mr-1" />Borrowed clips play for customers until you replace them with your own recording.</div>
     </div>
   );
