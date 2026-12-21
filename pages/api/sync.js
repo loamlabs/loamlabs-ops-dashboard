@@ -21,6 +21,7 @@ import { matchColourHoles, readProject321 } from '../../lib/watcher-project321';
 import { isPhilWood, matchPhilWood } from '../../lib/watcher-philwood';
 import { createFlipLimiter, isStockOnly, priceDecision, priceLines, PRICE_CAP, needsSecondRun, closeNeedsApproval, flipCapFor, confirmedTwice, timeBudgetExceeded, urlBreakerTripped, groupLines, autoStockLines, AUTO_PRICE_LABEL, productOfTitle, hasTag, subjectStart } from '../../lib/watcher-safety';
 import { withoutSkippedLengths } from '../../lib/spoke-length-skip';
+import { aggregateAvailability, wantsAll } from '../../lib/watcher-need-all';
 import { spacingOf, driverStates, planFreehubList } from '../../lib/freehub-follow';
 import { resolveFreehubLists, planFreehubWrites } from '../../lib/freehub-lists';
 import { readHubFreehubLists, applyFreehubWrites } from '../../lib/freehub-io';
@@ -754,9 +755,11 @@ export default async function handler(req, res) {
             
             // IF multiple candidates match (e.g. hub with different freehubs), consider it available if ANY of the candidates are available.
             if (winner && candidates.length > 1) {
-              const anyAvailable = candidates.some(c => c.available);
+              // default: available if ANY matching variant is; a rule tagged need-all (a pair needs both ends) is available only if EVERY one is (lib/watcher-need-all.js)
+              const anyAvailable = aggregateAvailability(candidates, rule);
               winner = { ...winner, available: anyAvailable };
-              if (anyAvailable) vStatus += ` (Aggregated availability from ${candidates.length} variants)`;
+              if (anyAvailable) vStatus += ` (Aggregated availability from ${candidates.length} variants${wantsAll(rule) ? ', all of them available' : ''})`;
+              else if (wantsAll(rule)) vStatus += ` (need-all: ${candidates.filter(c => !c.available).length} of ${candidates.length} variants not available)`;
             }
             if (winner && isP321) {   // Project321: price from the highest color (tag price-max-color), pre-order read from the option text, never from 'available' alone
               p321Read = readProject321({ candidates, variants: vData.variants, rule });
