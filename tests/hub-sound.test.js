@@ -66,13 +66,14 @@ test('the library rear hub ids: Rear rows only, not retired, each product once',
 });
 
 // --- the server, with a fake Shopify -----------------------------------------------------------------------------------------------------------------------------------
-function fakeShopify({ scopes = ['read_products', 'write_products', 'read_files', 'write_files'], defs = ['hub_sound', 'hub_sound_source', 'hub_sound_not_needed'], withSound = false, denyUrl = false, appTitle = 'LoamLabs Vendor Watcher' } = {}) {
+function fakeShopify({ scopes = ['read_products', 'write_products', 'read_files', 'write_files'], defs = ['hub_sound', 'hub_sound_source', 'hub_sound_not_needed'], withSound = false, denyUrl = false, appTitle = 'LoamLabs Vendor Watcher', sys = [] } = {}) {
   const calls = [];
   const node = (id, extra = {}) => ({ id: `gid://shopify/Product/${id}`, title: 'Hope Pro5 Rear Hub', status: 'ACTIVE', vendor: 'Hope', tags: ['component:hub'], variants: { nodes: [{ fh: { value: '["XD"]' } }] },
     sound: withSound ? { value: 'gid://shopify/GenericFile/9', reference: { url: 'https://cdn.example/a.mp3' } } : null, source: withSound ? { value: 'mine' } : null, notNeeded: null, ...extra });
   const gql = async (q, v) => {
     calls.push((/nodes\(ids/.test(q) ? 'READ_NODES' : q.trim().split(/[\s({]/).slice(0, 2).join(' ')) + (/mutation/.test(q) ? ' [MUTATION]' : ''));
-    if (/nodes\(ids/.test(q)) { if (denyUrl && /GenericFile/.test(q)) return { errors: [{ message: 'Access denied for reference field' }] }; return { data: { nodes: v.ids.map((id) => node(id.split('/').pop())) } }; }
+    if (/products\(first/.test(q)) return { data: { products: { nodes: sys.map((s) => ({ id: `gid://shopify/Product/${s.id}`, tags: s.tags || ['component:hub', 'i9_system', 'rearhub'] })) } } };
+    if (/nodes\(ids/.test(q)) { if (denyUrl && /GenericFile/.test(q)) return { errors: [{ message: 'Access denied for reference field' }] }; return { data: { nodes: v.ids.map((gid) => { const id = gid.split('/').pop(), s = sys.find((x) => String(x.id) === id); return s ? node(id, { title: s.title, vendor: 'Industry Nine', tags: ['component:hub', 'i9_system'] }) : node(id); }) } }; }
     if (/accessScopes/.test(q)) return { data: { currentAppInstallation: { app: { title: appTitle }, accessScopes: scopes.map((handle) => ({ handle })) } } };
     if (/metafieldDefinitions/.test(q)) return { data: { metafieldDefinitions: { nodes: defs.map((key) => ({ key })) } } };
     if (/product\(id/.test(q)) return { data: { product: node(v.id.split('/').pop()) } };
@@ -267,4 +268,42 @@ test('the page never goes silent: the switch is checked before the file picker o
 
 test('sidebar: inactive menu labels are light enough on the black sidebar', () => {
   const idx = read('pages/index.js'); assert.match(idx, /hover:bg-zinc-800 hover:text-white text-zinc-300/); assert.equal(/hover:bg-zinc-900 text-zinc-600/.test(idx), false);
+});
+
+// --- System hubs ---------------------------------------------------------------------------------------------------------------------------------------------------------
+const SYS = [{ id: 901, title: 'Industry Nine Solix SYSTEM Rear Hub - Centerlock' }, { id: 902, title: 'Industry Nine Hydra2 SYSTEM Rear Hub - 6-Bolt' }];
+
+test('System hubs (tag i9_system) join the list even though the library has no row for them; the chip flag is set; counts include them', async () => {
+  const f = fakeShopify({ sys: SYS }); const r = await run(f, { method: 'GET' });
+  assert.equal(r.body.rows.length, 4); const s = r.body.rows.filter((x) => x.system); assert.equal(s.length, 2); assert.equal(r.body.rows.filter((x) => !x.system).length, 2, 'standard rows are not flagged');
+  assert.equal(r.body.counts.all, 4); assert.equal(r.body.counts.none, 4);
+  assert.equal(f.calls.filter((c) => c === 'READ_NODES').length, 1, 'still one batched read');
+  assert.equal(f.mutations().length, 0);
+});
+
+test('System hubs: a front hub or a non-hub with the tag is left out; a failed System lookup never hides the standard hubs; an id already in the library is not read twice', async () => {
+  const f = fakeShopify({ sys: [{ id: 903, title: 'x', tags: ['i9_system'] }, { id: 11, title: 'Industry Nine Solix SYSTEM Rear Hub', tags: ['component:hub', 'i9_system'] }] }); const r = await run(f, { method: 'GET' });
+  assert.equal(r.body.rows.length, 2, 'the untagged-as-hub one is skipped and id 11 (library) is not doubled');
+  const bad = { ...fakeShopify() }; const g = bad.gql; bad.gql = async (q, v) => { if (/products\(first/.test(q)) throw new Error('boom'); return g(q, v); };
+  const r2 = await run(bad, { method: 'GET' }); assert.equal(r2.status, 200); assert.equal(r2.body.rows.length, 2);
+});
+
+test('System hubs: upload writes only the three fields on the System product, like any other row', async () => {
+  const f = fakeShopify({ sys: SYS }); const on = { env: env(true) };
+  const at = await run(f, { ...on, method: 'POST', body: { action: 'attach', productId: '901', resourceUrl: 'https://up.example/f', filename: 'a.mp3', source: 'mine' } }); assert.equal(at.body.ok, true);
+  const nn = await run(f, { ...on, method: 'POST', body: { action: 'not_needed', productId: '902', value: true } }); assert.equal(nn.body.ok, true);
+  assert.equal(f.mutations().length, 3, 'file record + three-field set, then the not-needed box; nothing else');
+});
+
+test('System hubs: copy from the standard Solix row to its System row; twin ordering both ways', async () => {
+  const std = { id: '1', vendor: 'Industry Nine', title: 'Industry Nine Solix Rear Hub - Centerlock', system: false }, sysSolix = { id: '901', vendor: 'Industry Nine', title: 'Industry Nine Solix SYSTEM Rear Hub - Centerlock', system: true };
+  const hyd = { id: '2', vendor: 'Industry Nine', title: 'Industry Nine Hydra2 Rear Hub - 6-Bolt', system: false }, sysHyd = { id: '902', vendor: 'Industry Nine', title: 'Industry Nine Hydra2 SYSTEM Rear Hub - 6-Bolt', system: true };
+  const other = { id: '5', vendor: 'Hope', title: 'Hope Pro5 Rear Hub - 6-Bolt' }; const rows = [other, hyd, sysHyd, sysSolix, std];
+  assert.equal(H.copyTargets(rows, std)[0].id, '901'); assert.equal(H.copyTargets(rows, std)[0].twin, true);
+  assert.equal(H.copyTargets(rows, sysSolix)[0].id, '1'); assert.equal(H.copyTargets(rows, sysHyd)[0].id, '2'); assert.equal(H.copyTargets(rows, hyd)[0].id, '902');
+  assert.equal(H.copyTargets(rows, std).filter((x) => x.twin).length, 1, 'Hydra2 is not the Solix twin');
+});
+
+test('System hubs: the chip is drawn next to the maker name and in the copy picker', () => {
+  const ui = read('components/tabs/HubSound.js'); assert.match(ui, /r\.system && <span[^>]*>System<\/span>/); assert.match(ui, /x\.system \? ' · System'/);
 });
