@@ -2,7 +2,7 @@ import { BERD_KEY } from '../lib/berd-decision';
 import React, { useState, useEffect, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import VendorWatcher from '../components/tabs/VendorWatcher';
-import { RefreshCcw, RefreshCw, Search, Package, ShieldCheck, ShieldAlert, Plus, X, Info, Image as ImageIcon, Loader2, LogOut, ChevronUp, ChevronDown, ChevronRight, Trash2, AlertCircle, AlertTriangle, Zap, ZapOff, DollarSign, Tag, History, Activity, Beaker, Edit3, Edit, Settings, ExternalLink, BarChart, Database, CheckCircle, Layers, Clock, Copy } from 'lucide-react';
+import { RefreshCcw, RefreshCw, Search, Package, ShieldCheck, ShieldAlert, Plus, X, Info, Image as ImageIcon, Loader2, LogOut, ChevronUp, ChevronDown, ChevronRight, Trash2, AlertCircle, AlertTriangle, Zap, ZapOff, DollarSign, Tag, History, Activity, Beaker, Edit3, Edit, Settings, ExternalLink, BarChart, Database, CheckCircle, Layers, Clock, Copy, Volume2 } from 'lucide-react';
 import { findLegacyKeys } from '../lib/components-keys';
 import { hydrateRows, rowIdOf } from '../lib/component-rows';
 import { proposeLinksForProduct } from '../lib/link-variants';
@@ -23,6 +23,7 @@ const ShopHealth = dynamic(() => import('../components/tabs/ShopHealth'), { ssr:
 const OrderSheet = dynamic(() => import('../components/tabs/OrderSheet'), { ssr: false, loading: TabLoading });
 const CurrencyPricing = dynamic(() => import('../components/tabs/CurrencyPricing'), { ssr: false, loading: TabLoading });
 const Social = dynamic(() => import('../components/tabs/Social'), { ssr: false, loading: TabLoading });
+const HubSound = dynamic(() => import('../components/tabs/HubSound'), { ssr: false, loading: TabLoading });   // opened by a click only; never loaded in the background (its list read goes to GitHub and Shopify)
 // "background code": the same files again, requested once after the dashboard opened. import() only downloads the code; nothing is mounted, so no tab runs and no data is read.
 const BACKGROUND_CODE = [
   () => import('../components/tabs/ComponentLibrary'), () => import('../components/ComponentLibraryGrid'), () => import('../components/ReviewChangesModal'),
@@ -2718,6 +2719,7 @@ return { isValid: missing.length === 0, missingFields: missing };
           <SidebarLink icon={<BarChart size={18}/>} label="Insights & Analytics" active={activeTab === 'insights'} onClick={() => { setActiveTab('insights'); fetchAbandonedBuilds(); }} />
           <SidebarLink icon={<ShieldCheck size={18}/>} label="Shop Health" active={activeTab === 'audit'} onClick={() => setActiveTab('audit')} />
           <SidebarLink icon={<Layers size={18}/>} label="Order Sheet" active={activeTab === 'order_sheet'} onClick={() => setActiveTab('order_sheet')} />
+          <SidebarLink icon={<Volume2 size={18}/>} label="Hub Sound" active={activeTab === 'hub_sound'} onClick={() => setActiveTab('hub_sound')} />
           <SidebarLink icon={<ImageIcon size={18}/>} label="Social" active={activeTab === 'social'} onClick={() => setActiveTab('social')} />
           <SidebarLink 
              icon={<Database size={18}/>} 
@@ -2758,6 +2760,8 @@ return { isValid: missing.length === 0, missingFields: missing };
           <ShopHealth {...{ HealthCard, rules }} />
         ) : activeTab === 'currency_pricing' ? (
           <CurrencyPricing getAuth={() => password || localStorage.getItem('loam_ops_auth')} />
+        ) : activeTab === 'hub_sound' ? (
+          <HubSound getAuth={() => password || localStorage.getItem('loam_ops_auth')} />
         ) : activeTab === 'order_sheet' ? (
           <OrderSheet getAuth={() => password || localStorage.getItem('loam_ops_auth')} />
         ) : activeTab === 'social' ? (
