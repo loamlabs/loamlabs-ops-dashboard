@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { Resend } from 'resend';
 import { createSupabaseSocialStore } from '../../lib/social-store';
+import { cleanTag, tagProblems, usedTagIds } from "../../lib/social-tags";
 import { savePost, movePost, duplicatePost, deletePost, publishDue, createMockPublisher } from '../../lib/social-run';
 import { LIMITS, TYPES, PLATFORMS, LATE_MINUTES } from '../../lib/social';
 import { cleanListing, nasWork, applyPrepared, cleanupPlan, cleanedResult, discardPlan, pickable, nasAgeMinutes, listingNeedsSave, ACTIVE, jobVersion, workCopyPlan, askWorkCopies, applyWorkCopy } from '../../lib/social-nas';
@@ -57,13 +58,14 @@ export default async function handler(req, res) {
             await loadMeta();
             const posts = await store.list({ from: req.query.from, to: req.query.to });
             const snippets = await store.kvGet('snippets', []);
+            const tags = await store.listTags();   // the tag book: one small read
             const listing = await store.kvGet('nas_folder', null);
             const pick = pickable(listing);
             // the job's latest sign: its mark in the cache, or the time of the saved folder list, whichever is newer
             const jobAt = await signal.jobAt(), listAge = nasAgeMinutes(listing, now);
             const ageMinutes = jobAt ? Math.min(listAge === null ? Infinity : listAge, Math.max(0, Math.round((now.getTime() - jobAt) / 60000))) : listAge;
             const nas = { seen: !!listing, ageMinutes, files: pick.files, raw: pick.raw, used: pick.used, ffmpeg: !!(listing && listing.ffmpeg), jobVersion: jobVersion(listing), work: await store.kvGet('nas_work', {}) };
-            return res.status(200).json({ posts, snippets, looks: cleanSavedLooks(await store.kvGet('looks', [])), nas, meta: publicMeta(meta), tokenInVercel: !!process.env.META_USER_TOKEN, missingTable: store.missingTable, publisher: publisher.name, limits: LIMITS, types: TYPES, platforms: PLATFORMS, lateMinutes: LATE_MINUTES, maxUploadBytes: MAX_UPLOAD_BYTES });
+            return res.status(200).json({ posts, snippets, tags, tagsMissing: store.tagsMissing, looks: cleanSavedLooks(await store.kvGet('looks', [])), nas, meta: publicMeta(meta), tokenInVercel: !!process.env.META_USER_TOKEN, missingTable: store.missingTable, publisher: publisher.name, limits: LIMITS, types: TYPES, platforms: PLATFORMS, lateMinutes: LATE_MINUTES, maxUploadBytes: MAX_UPLOAD_BYTES });
         }
         if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
         const body = req.body || {};
@@ -78,6 +80,18 @@ export default async function handler(req, res) {
         else if (action === 'move') out = await movePost({ store, id: body.id, date: body.date, now });
         else if (action === 'duplicate') out = await duplicatePost({ store, id: body.id });
         else if (action === 'delete') out = await deletePost({ store, id: body.id });
+        else if (action === 'tag_save' || action === 'tag_delete') {
+            if (action === 'tag_delete') { await store.removeTag(String(body.id || '')); out = { ok: true }; }
+            else {
+                const raw = body.tag || {}, t = cleanTag(raw), all = await store.listTags();
+                if (store.tagsMissing) return res.status(409).json({ error: 'The tag book table does not exist yet. Run SOCIAL_TAGS_TABLE.sql once in Supabase (SQL Editor).' });
+                const probs = tagProblems(t, all, body.id || null);
+                if (String(raw.instagram || '').trim().replace(/^@/, '') && !t.instagram) probs.push('The Instagram handle may only have letters, numbers, dots and underscores (30 at most).');
+                if (probs.length) return res.status(200).json({ ok: false, error: probs.join(' ') });
+                out = { ok: true, tag: body.id ? await store.updateTag(String(body.id), t) : await store.insertTag(t) };
+                if (!out.tag) out = { ok: false, error: 'That tag no longer exists.' };
+            }
+        }
         else if (action === 'snippets') {
             const list = (Array.isArray(body.snippets) ? body.snippets : []).slice(0, 40).map((s) => ({ name: String(s.name || '').slice(0, 60), text: String(s.text || '').slice(0, 2200) })).filter((s) => s.name && s.text);
             await store.kvSet('snippets', list);
@@ -203,6 +217,13 @@ export default async function handler(req, res) {
             }
         }
         else return res.status(400).json({ error: 'Unknown action.' });
+        // a scheduled post uses its tags: their counts go up now (not while typing)
+        if (action === 'save' && out.ok && body.intent === 'schedule' && out.post) {
+            try {
+                const d = out.post.data || {}, tags = await store.listTags(), ids = new Set(usedTagIds(tags, d.caption, d.collaborators));
+                for (const t of tags.filter((x) => ids.has(x.id))) await store.updateTag(t.id, { times_used: (t.times_used || 0) + 1, last_used: now.toISOString() });
+            } catch (e) { /* a counting problem never blocks scheduling */ }
+        }
         if (out.ok && CHANGES.includes(action)) await signal.changed();
         return res.status(out.ok ? 200 : 400).json(out);
     } catch (e) {
