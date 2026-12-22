@@ -5,6 +5,9 @@ import { withTone, editKey } from '../../lib/social-edit';
 import { NAS_QUIET_MINUTES, RHYTHM } from '../../lib/social-rhythm';
 import SocialPhotoEditor, { saveEditedUpload, nasEditPatch } from './SocialPhotoEditor';
 import SocialLeaveDialog from './SocialLeaveDialog';
+import SocialCaptionBox from './SocialCaptionBox';
+import SocialTagBook from './SocialTagBook';
+import { matchTags } from '../../lib/social-tags';
 
 // Social tab: a calendar of scheduled posts (Instagram first). Stage 1: the publisher is a MOCK, nothing is sent to Instagram.
 const btn = 'px-4 py-2 rounded-xl font-black uppercase italic text-[10px] border transition-all disabled:opacity-40';
@@ -19,7 +22,7 @@ const addDays = (s, n) => { const [y, m, d] = s.split('-').map(Number); const t 
 const weekdayOf = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)).getUTCDay(); };
 const time12 = (iso) => { const l = easternLabel(iso); return l ? l.split(', ').pop() : ''; };
 const dayTitle = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d, 12)).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }); };
-const blank = (date) => ({ id: null, status: 'draft', platform: 'instagram', date, time: '18:30', data: { type: 'photo', caption: '', firstComment: '', alsoFacebook: false, media: [] }, result: null });
+const blank = (date) => ({ id: null, status: 'draft', platform: 'instagram', date, time: '18:30', data: { type: 'photo', caption: '', firstComment: '', alsoFacebook: false, tagRefs: [], media: [] }, result: null });
 
 export default function Social({ getAuth }) {
   const today = easternParts(new Date()).date;
@@ -32,6 +35,7 @@ export default function Social({ getAuth }) {
   const [dragOver, setDragOver] = useState('');
   const [picker, setPicker] = useState(null);               // null = closed, otherwise the set of picked file names
   const [photoEdit, setPhotoEdit] = useState(null);         // the id of the photo open in the photo editor
+  const [showTags, setShowTags] = useState(false);       // the tag book screen
   const [asking, setAsking] = useState(false);              // the "changes are not saved" popup
   const fileInput = useRef(null);
   const session = useRef({ start: '', uploads: [], closed: true, kept: '' });   // the open post window: how it looked when opened, and what it uploaded
@@ -86,12 +90,15 @@ export default function Social({ getAuth }) {
     return null;
   };
 
+  const tags = (info && info.tags) || [];
+  const tagsMissing = !!(info && info.tagsMissing);
+  const addTag = async (tag) => { const d = await api({ action: 'tag_save', tag }); if (d && d.ok) await load(); return d; };
   const posts = (info && info.posts) || [];
   const byDay = useMemo(() => { const m = {}; posts.forEach((p) => { if (!p.scheduled_at) return; const d = easternParts(new Date(p.scheduled_at)).date; (m[d] = m[d] || []).push(p); }); Object.values(m).forEach((l) => l.sort((x, y) => (x.scheduled_at < y.scheduled_at ? -1 : 1))); return m; }, [posts]);
   const unscheduled = posts.filter((p) => !p.scheduled_at);
 
   const openWindow = (post) => { session.current = { start: changeKey(post), uploads: [], closed: false, kept: '' }; setEdit(post); setPicker(null); setPhotoEdit(null); setAsking(false); setNote(null); };
-  const openPost = (p) => { const e = p.scheduled_at ? easternParts(new Date(p.scheduled_at)) : null; openWindow({ id: p.id, status: p.status, platform: p.platform, date: e ? e.date : today, time: e ? e.time : '18:30', data: JSON.parse(JSON.stringify({ firstComment: '', alsoFacebook: false, media: [], caption: '', ...p.data })), result: p.result }); };
+  const openPost = (p) => { const e = p.scheduled_at ? easternParts(new Date(p.scheduled_at)) : null; openWindow({ id: p.id, status: p.status, platform: p.platform, date: e ? e.date : today, time: e ? e.time : '18:30', data: JSON.parse(JSON.stringify({ firstComment: '', alsoFacebook: false, tagRefs: [], media: [], caption: '', ...p.data })), result: p.result }); };
   // once a window is closed: removes what it uploaded and no saved post uses (also a picture added and then removed, or replaced
   // by a newer edit). `s.kept` is the post as saved, if it was; the server checks every other post too. A NAS file is never touched.
   const discard = useCallback((s) => {
@@ -208,13 +215,14 @@ export default function Social({ getAuth }) {
 
   return (
     <>
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
         <div>
           <h1 className="text-4xl font-black tracking-tight text-zinc-900 uppercase italic">Social</h1>
           <div className="text-[10px] font-black text-zinc-400 uppercase tracking-widest mt-1">Scheduled posts · Instagram · all times Eastern</div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {['month', 'week', 'list'].map((v) => <button key={v} onClick={() => setView(v)} className={`${btn} ${view === v ? 'bg-black text-white border-black' : 'bg-white text-zinc-500 border-zinc-300'}`}>{v}</button>)}
+          <button onClick={() => setShowTags(true)} className={`${btn} bg-white text-zinc-700 border-zinc-300`}>Tag book</button>
           <button onClick={() => openWindow(blank(today))} className={`${btn} bg-blue-600 text-white border-blue-600 flex items-center gap-1`}><Plus size={14} /> New post</button>
         </div>
       </div>
@@ -353,7 +361,7 @@ export default function Social({ getAuth }) {
             </div>
 
             <label className="block text-[10px] font-black uppercase text-zinc-500 mb-1">Caption {typeInfo.noCaption && <span className="text-red-600 normal-case">(Instagram does not take a caption on a Story; this text is kept only as your note)</span>}</label>
-            <textarea disabled={readOnly} value={edit.data.caption} onChange={(e) => setData({ caption: e.target.value })} rows={6} placeholder="Write the caption. @name mentions an account, #word is a hashtag." className="w-full p-3 rounded-xl border border-zinc-300 text-sm" />
+            <SocialCaptionBox value={edit.data.caption} refs={edit.data.tagRefs} onChange={setData} tags={tags} tagsMissing={tagsMissing} disabled={readOnly} alsoFacebook={!!edit.data.alsoFacebook} onAddTag={addTag} limits={LIMITS} placeholder="Write the caption. Type @ to pick a saved account from the tag book; #word is a hashtag." />
             <div className="flex flex-wrap gap-4 text-[11px] font-bold mt-1 mb-3">
               <span className={cap.chars > LIMITS.captionChars ? 'text-red-600' : 'text-zinc-500'}>{cap.chars} / {LIMITS.captionChars} characters</span>
               <span className={cap.hashtags + fc.hashtags > LIMITS.hashtags ? 'text-red-600' : 'text-zinc-500'}>{cap.hashtags + fc.hashtags} / {LIMITS.hashtags} hashtags</span>
@@ -367,7 +375,9 @@ export default function Social({ getAuth }) {
 
             <div className="grid grid-cols-2 gap-3 mb-3">
               <label className="text-[10px] font-black uppercase text-zinc-500">Collaborators (up to 3 Instagram names; they must accept the invite)
-                <input disabled={readOnly || edit.data.type === 'story'} value={Array.isArray(edit.data.collaborators) ? edit.data.collaborators.join(' ') : (edit.data.collaborators || '')} onChange={(e) => setData({ collaborators: e.target.value })} placeholder="@brand @shop" className="mt-1 w-full p-2 rounded-lg border border-zinc-300 text-sm font-normal normal-case text-zinc-900" /></label>
+                <input disabled={readOnly || edit.data.type === 'story'} value={Array.isArray(edit.data.collaborators) ? edit.data.collaborators.join(' ') : (edit.data.collaborators || '')} onChange={(e) => setData({ collaborators: e.target.value })} placeholder="@brand @shop" className="mt-1 w-full p-2 rounded-lg border border-zinc-300 text-sm font-normal normal-case text-zinc-900" />
+                {!readOnly && edit.data.type !== 'story' && (() => { const cv = Array.isArray(edit.data.collaborators) ? edit.data.collaborators.join(' ') : (edit.data.collaborators || ''); const word = cv.split(/\s+/).pop().replace(/^@/, ''); const sug = word ? matchTags(tags, word, 4).filter((t) => t.instagram) : []; return sug.length > 0 && <span data-collab-suggest className="mt-1 flex flex-wrap gap-1">{sug.map((t) => <button key={t.id} type="button" onClick={() => setData({ collaborators: cv.split(/\s+/).slice(0, -1).concat('@' + t.instagram).join(' ') + ' ' })} className="px-2 py-1 rounded-full bg-indigo-100 text-indigo-900 text-[11px] font-bold normal-case">{t.display} → @{t.instagram}</button>)}</span>; })()}
+              </label>
               <label className="text-[11px] font-bold text-zinc-700 flex items-center gap-2 mt-4"><input type="checkbox" disabled={readOnly || edit.data.type === 'story'} checked={!!edit.data.alsoFacebook} onChange={(e) => setData({ alsoFacebook: e.target.checked })} /> Also post to my Facebook Page{info && info.meta && info.meta.connected && !info.meta.canFacebook ? ' (the token has no Page posting permission)' : ''}</label>
             </div>
 
@@ -382,6 +392,8 @@ export default function Social({ getAuth }) {
           </div>
         </div>
       )}
+
+      {showTags && <SocialTagBook tags={tags} tagsMissing={tagsMissing} api={api} onChanged={load} onClose={() => setShowTags(false)} />}
 
       {edit && asking && <SocialLeaveDialog title="You have changes that are not saved."
         note={busy === 'upload' ? 'A file is still uploading.' : busy === 'editall' ? 'The look is still being applied to the photos.' : edit.status === 'scheduled' && problems.length > 0 ? `It cannot stay scheduled yet: ${problems.join(' ')}` : ''}

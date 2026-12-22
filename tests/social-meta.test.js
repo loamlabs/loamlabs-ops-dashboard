@@ -226,3 +226,14 @@ test('NAS files and the real publisher together: the prepared address is what In
   await publishDue({ store, publisher: pubFor(f), now: DUE });
   assert.equal(Object.values(f.st.containers)[0].params.image_url, 'https://bucket.example/nas/prepared/P1.jpg');
 });
+
+test('tag book: Instagram gets @handle, the Facebook Page post gets the Page name (plain text); a hand-typed @name stays as typed', async () => {
+  const f = fakeMeta(), store = createMemorySocialStore();
+  const refs = [{ handle: 'dtswiss_bikes', display: 'DT Swiss', fb: 'DT Swiss Bikes' }, { handle: 'nofb_handle', display: 'Some Shop', fb: '' }];
+  await savePost({ store, input: input({ type: 'photo', caption: 'Thanks @dtswiss_bikes, @nofb_handle and @typed_by_hand', alsoFacebook: true, tagRefs: refs, media: [img('a')] }), intent: 'schedule', now: NOW });
+  const r = await publishDue({ store, publisher: pubFor(f), now: DUE });
+  assert.equal(r.posted.length, 1);
+  const ig = f.st.calls.find((c) => /\/media$/.test(c.path) && c.params && c.params.caption);
+  assert.equal(ig.params.caption, 'Thanks @dtswiss_bikes, @nofb_handle and @typed_by_hand');
+  assert.equal(f.st.page[0].params.caption, 'Thanks DT Swiss Bikes, Some Shop and @typed_by_hand');
+});
