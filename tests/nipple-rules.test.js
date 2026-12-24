@@ -56,7 +56,7 @@ test('the real rule file: 86 rules, 8 products, every variant once, every vendor
   assert.strictEqual(new Set(rules.map((r) => r.shopify_product_id)).size, 8);
   assert.ok(rules.every((r) => r.tags.includes('baseline') && r.tags.includes('nipples') && r.vendor_name === 'Velonix'));
   const ours = JSON.parse(fs.readFileSync(__dirname + '/../data/nipple-rules/our_variants.json', 'utf8'));
-  const snap = N.parseSnapshot(fs.readFileSync(__dirname + '/../data/nipple-rules/velonix_snapshot.txt', 'utf8'));
+  const snap = N.parseSnapshot(fs.readFileSync(__dirname + '/../data/nipple-rules/velonix_snapshot.csv', 'utf8'));
   const rows = N.dryRun(rules, ours, snap);
   assert.ok(rows.every((r) => r.matches === 1), 'every rule matches exactly one vendor variant');
 });
