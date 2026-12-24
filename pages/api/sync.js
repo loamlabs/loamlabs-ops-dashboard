@@ -19,6 +19,7 @@ import { runAutoDiscovery } from '../../lib/auto-discovery-run';
 import { fetchVendorText, isPoliteRule, gapMs } from '../../lib/watcher-fetch';
 import { matchColourHoles, readProject321 } from '../../lib/watcher-project321';
 import { isPhilWood, matchPhilWood } from '../../lib/watcher-philwood';
+import { velonixNippleMatch } from '../../lib/nipple-rules';
 import { createFlipLimiter, isStockOnly, priceDecision, priceLines, PRICE_CAP, needsSecondRun, closeNeedsApproval, flipCapFor, confirmedTwice, timeBudgetExceeded, urlBreakerTripped, groupLines, autoStockLines, AUTO_PRICE_LABEL, productOfTitle, hasTag, subjectStart } from '../../lib/watcher-safety';
 import { withoutSkippedLengths } from '../../lib/spoke-length-skip';
 import { aggregateAvailability, wantsAll } from '../../lib/watcher-need-all';
@@ -677,6 +678,7 @@ export default async function handler(req, res) {
                return true;
             } else if (rule.vendor_name?.toLowerCase() === 'velonix' || (rule.vendor_url && rule.vendor_url.toLowerCase().includes('velonix'))) {
                const vTitleLower = vTitle.toLowerCase();
+               if (hasTag(rule, 'nipples')) return velonixNippleMatch(parsedOptions, v.public_title);   // Sapim nipples: whole-segment match (lib/nipple-rules.js), so Green never matches Bright Green
                let targetColor = null;
                let targetLength = null;
                let targetType = null;
