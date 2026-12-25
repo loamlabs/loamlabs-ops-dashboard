@@ -1,0 +1,33 @@
+name: Apply queued approvals
+
+# Approvals Jerry makes inside a blocked store-write window (2:00-3:00 pm, 3:15-4:30 pm, 7:00-7:45 pm, 8:50-9:20 am Eastern) are queued.
+# This job asks the dashboard every 10 minutes to apply what is queued. The SERVER refuses to apply anything while a window is on
+# (lib/store-windows.js), so a run that lands inside a window does nothing and the next run picks it up. No checkout, no install: one call.
+# Needs two repository secrets: DASHBOARD_URL (for example https://your-dashboard.vercel.app, no slash at the end) and CRON_SECRET (same value as on Vercel).
+# GitHub's schedule can run a few minutes late. Public repository = free. GitHub pauses scheduled jobs after 60 days with no repository activity.
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: approval-queue
+  cancel-in-progress: false
+
+jobs:
+  run-queue:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Ask the dashboard to apply the queue (values are never printed)
+        env:
+          DASHBOARD_URL: ${{ secrets.DASHBOARD_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$DASHBOARD_URL" ] || [ -z "$CRON_SECRET" ]; then echo "DASHBOARD_URL or CRON_SECRET is not set as a repository secret"; exit 1; fi
+          code=$(curl -s -o /tmp/out.json -w '%{http_code}' --max-time 300 -X POST -H "Content-Type: application/json" -H "x-loam-secret: $CRON_SECRET" -d '{"action":"run"}' "$DASHBOARD_URL/api/approvals")
+          echo "status $code"; head -c 400 /tmp/out.json; echo
+          [ "$code" = "200" ]

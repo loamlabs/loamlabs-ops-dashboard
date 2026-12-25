@@ -13,6 +13,8 @@ import { decideReviewFlag } from '../../lib/review-flag';
 import { createFailureTracker } from '../../lib/vendor-page-failures';
 import { guardAfterWatcher } from '../../lib/guard-trigger';
 import { runDailyCurrencyCheck, isScheduledFullRun } from '../../lib/currency-pricing-daily';
+import { buildApprovals } from '../../lib/approvals-server';
+import { approveAllButtonHtml } from '../../lib/approvals';
 import { compareAtForPriceWrite } from '../../lib/compare-at';
 import { isSelectiveSync } from '../../lib/auto-discovery';
 import { runAutoDiscovery } from '../../lib/auto-discovery-run';
@@ -215,6 +217,7 @@ export default async function handler(req, res) {
       }
     }
     let updated = [], attention = [], inSync = [];
+    const approvalItems = [];   // rules waiting for approval in THIS run's email: { id, s } for the Approve all button
     let stockChanges = [], oosReminders = [];
     const ownershipLines = [];   // owner flips and number restores done by the Watcher this run (allowlisted vendors)
     const processedProducts = new Set();
@@ -876,6 +879,7 @@ const currentBtiFlag = variant.btiMonitor ? (variant.btiMonitor.value === 'true'
               }
               reviewReason = reasonStr.join(' | ');
               attention.push({ title: rule.title, reason: `🚨 APPROVAL REQUIRED: ${reviewReason}` });
+              approvalItems.push({ id: String(rule.id), s: reviewReason });
           } else if (forceApprove) {
               forceNeedsReview = false;
               reviewReason = null;
@@ -1208,11 +1212,17 @@ const currentBtiFlag = variant.btiMonitor ? (variant.btiMonitor.value === 'true'
           oosGroups.lines.map(oosLine).join('') +
           (oosGroups.more > 0 ? `<li>…and ${oosGroups.more} more product${oosGroups.more === 1 ? '' : 's'}</li>` : '') + '</ul>';
       }
+      // "Approve all (N)": a signed one-use link to a confirmation page that lists exactly the rules marked APPROVAL REQUIRED in this email (no secret or any trouble = no button)
+      let approveAllHtml = '';
+      if (approvalItems.length > 0 && process.env.APPROVE_LINK_SECRET) {
+        try { const b = buildApprovals({ env: process.env, req, supabase }); const url = await b.linkFor('watcher', approvalItems, new Date()); if (url) approveAllHtml = approveAllButtonHtml(url, approvalItems.length); }
+        catch (ae) { console.error('[APPROVE ALL] link not made:', ae && ae.message); }
+      }
       const totalAlerts = updated.length + attention.length + stockChanges.length + ownershipLines.length + autoCreatedVariants.length;
       await resend.emails.send({
         from: 'Watcher <system@loamlabsusa.com>', to: process.env.REPORT_EMAIL,
         subject: `${subjectStart(req.query?.vendor)}: ${totalAlerts} Updates${autoCreatedVariants.length > 0 ? ` (+${autoCreatedVariants.length} New Variants)` : ''}${oosSubject(oosGroups)}${linkSection.count > 0 ? ` + ${linkSection.count} broken link${linkSection.count === 1 ? '' : 's'}` : ''}`,
-        html: `<div style="font-family:sans-serif;">${linkSection.html}<h2>Shop Sync Report</h2><ul>${updatedHtml}${attentionHtml}</ul>${autoCreatedHtml}${stockHtml}${ownershipHtml}${oosHtml}</div>`
+        html: `<div style="font-family:sans-serif;">${linkSection.html}<h2>Shop Sync Report</h2><ul>${updatedHtml}${attentionHtml}</ul>${approveAllHtml}${autoCreatedHtml}${stockHtml}${ownershipHtml}${oosHtml}</div>`
       });
     }
 
