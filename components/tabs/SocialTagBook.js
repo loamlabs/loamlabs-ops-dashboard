@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { X, Trash2 } from 'lucide-react';
 import { matchTags } from '../../lib/social-tags';
+import SocialTagImport from './SocialTagImport';
 
 // The tag book screen: the saved @ shortcuts. List, search, add, edit, delete. Nothing is looked up on Instagram or Facebook.
 const btn = 'px-4 py-2 rounded-xl font-black uppercase italic text-[10px] border transition-all disabled:opacity-40';
@@ -9,7 +10,9 @@ export default function SocialTagBook({ tags, tagsMissing, api, onChanged, onClo
   const [q, setQ] = useState('');
   const [form, setForm] = useState(null);      // { id?, display, aliases (text), instagram, facebook_name, note }
   const [msg, setMsg] = useState(null);
-  const shown = useMemo(() => (q.trim() ? matchTags(tags, q, 200) : [...tags].sort((a, b) => a.display.localeCompare(b.display))), [tags, q]);
+  const [importing, setImporting] = useState(false);   // the import-from-Instagram-export screen
+  const [show, setShow] = useState('all');             // all | mine | imported
+  const shown = useMemo(() => { const pool = tags.filter((t) => show === 'all' || (show === 'imported' ? t.imported : !t.imported)); return q.trim() ? matchTags(pool, q, 200) : [...pool].sort((a, b) => (a.imported ? 1 : 0) - (b.imported ? 1 : 0) || a.display.localeCompare(b.display)); }, [tags, q, show]);
   const save = async () => {
     setMsg(null);
     const d = await api({ action: 'tag_save', id: form.id || null, tag: { ...form, aliases: form.aliases } });
@@ -30,6 +33,8 @@ export default function SocialTagBook({ tags, tagsMissing, api, onChanged, onClo
         {msg && <div className={`mb-3 p-2 rounded-lg text-xs font-bold ${msg.kind === 'ok' ? 'bg-emerald-50 text-emerald-800' : 'bg-red-600 text-white'} whitespace-pre-wrap`}>{msg.text}</div>}
         {!form && <div className="flex gap-2 mb-3">
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, other words or handle" className="flex-grow p-2 rounded-lg border border-zinc-300 text-sm" />
+          <select value={show} onChange={(e) => setShow(e.target.value)} className="p-2 rounded-lg border border-zinc-300 text-xs font-bold"><option value="all">All</option><option value="mine">Mine</option><option value="imported">Imported</option></select>
+          <button disabled={tagsMissing} onClick={() => setImporting(true)} className={`${btn} bg-white text-zinc-700 border-zinc-300`}>Import from Instagram export</button>
           <button disabled={tagsMissing} onClick={() => setForm({ ...blank })} className={`${btn} bg-black text-white border-black`}>Add</button>
         </div>}
         {form && (
@@ -46,7 +51,7 @@ export default function SocialTagBook({ tags, tagsMissing, api, onChanged, onClo
           {shown.length === 0 && <div className="p-4 text-sm text-zinc-600 font-bold">{tags.length ? 'Nothing matches.' : 'The tag book is empty. Press Add.'}</div>}
           {shown.map((t) => (
             <div key={t.id} className="p-3 flex flex-wrap items-center gap-x-4 gap-y-1">
-              <div className="min-w-[140px] font-bold text-sm">{t.display}</div>
+              <div className="min-w-[140px] font-bold text-sm">{t.display}{t.imported && <span className="ml-2 text-[9px] font-black uppercase text-zinc-500 border border-zinc-300 rounded px-1">imported</span>}</div>
               <div className="text-sm text-zinc-700">{t.instagram ? '@' + t.instagram : <span className="text-zinc-500">no Instagram handle</span>}</div>
               <div className="text-xs text-zinc-600">{t.facebook_name ? 'Facebook: ' + t.facebook_name : 'Facebook: uses the name above'}</div>
               {(t.aliases || []).length > 0 && <div className="text-[11px] text-zinc-500">also: {t.aliases.join(', ')}</div>}
@@ -55,6 +60,7 @@ export default function SocialTagBook({ tags, tagsMissing, api, onChanged, onClo
           ))}
         </div>
       </div>
+      {importing && <SocialTagImport tags={tags} api={api} onChanged={onChanged} onClose={() => setImporting(false)} />}
     </div>
   );
 }
