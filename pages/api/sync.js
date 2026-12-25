@@ -14,6 +14,7 @@ import { createFailureTracker } from '../../lib/vendor-page-failures';
 import { guardAfterWatcher } from '../../lib/guard-trigger';
 import { runDailyCurrencyCheck, isScheduledFullRun } from '../../lib/currency-pricing-daily';
 import { buildApprovals } from '../../lib/approvals-server';
+import { packStockDecision, packStockMode } from '../../lib/pack-stock';
 import { approveAllButtonHtml } from '../../lib/approvals';
 import { compareAtForPriceWrite } from '../../lib/compare-at';
 import { isSelectiveSync } from '../../lib/auto-discovery';
@@ -843,7 +844,13 @@ const currentBtiFlag = variant.btiMonitor ? (variant.btiMonitor.value === 'true'
           const shopifyQty = variant.inventoryQuantity || 0;
           const vendorInStock = winner.available;
 
-          if (rule.auto_update === true && currentEffectiveBtiFlag !== true && shopifyQty <= 0 && !(p321Read && p321Read.holdStock)) {
+          // Jerry's Velonix rule (lib/pack-stock.js, setting VELONIX_PACK_RULE off | baseline | on): vendor OOS = closed unless my own stock covers the pack size.
+          const packDecision = (rule.auto_update === true && currentEffectiveBtiFlag !== true && !(p321Read && p321Read.holdStock))
+              ? packStockDecision({ rule, vendorInStock, shopifyQty, policy: variant.inventoryPolicy, mode: packStockMode(process.env) }) : null;
+          if (packDecision) {
+              needsStockUpdate = true;
+              stockAction = packDecision.stockAction;
+          } else if (rule.auto_update === true && currentEffectiveBtiFlag !== true && shopifyQty <= 0 && !(p321Read && p321Read.holdStock)) {
               if (!vendorInStock && variant.inventoryPolicy === 'CONTINUE') {
                   needsStockUpdate = true;
                   stockAction = 'deny';
@@ -856,8 +863,8 @@ const currentBtiFlag = variant.btiMonitor ? (variant.btiMonitor.value === 'true'
           let forceNeedsReview = rule.needs_review;
 
           const forceApprove = req.body && req.body.force_approve;
-          const autoApproveOos = hasTag(rule, 'auto-approve-oos');   // Jerry's tag: a close does not wait for approval (still logged, one line per product)
-          const requiresReviewForStock = closeNeedsApproval({ needsStockUpdate, stockAction, rule });   // not for auto-approve-oos rows, not in baseline mode
+          const autoApproveOos = hasTag(rule, 'auto-approve-oos') || !!packDecision;   // Jerry's tag: a close does not wait for approval (still logged, one line per product)
+          const requiresReviewForStock = packDecision ? false : closeNeedsApproval({ needsStockUpdate, stockAction, rule });   // not for auto-approve-oos rows, not in baseline mode
 
           // tag 'auto-approve-price' (lib/watcher-safety.js priceDecision): small, twice-confirmed price changes need no approval
           let priceMode = needsPriceUpdate ? priceDecision({ rule, myPrice, goalPrice, vendorCents: Math.round(vendorPrice * 100) }) : 'ask';
@@ -951,7 +958,7 @@ const currentBtiFlag = variant.btiMonitor ? (variant.btiMonitor.value === 'true'
           let stockWriteAllowed = needsStockUpdate && rule.auto_update === true && !forceNeedsReview;
           if (stockWriteAllowed) {
               const productName = productOfTitle(rule.title);
-              if (hasTag(rule, 'baseline')) { stockWriteAllowed = false; baselineItems.push({ product: productName, action: stockAction === 'deny' ? 'would close' : 'would open' }); }
+              if (hasTag(rule, 'baseline') || (packDecision && packDecision.mode === 'baseline')) { stockWriteAllowed = false; baselineItems.push({ product: productName, action: stockAction === 'deny' ? 'would close' : 'would open' }); }
               else if (needsSecondRun(rule, polite) && !confirmedTwice(rule, winner.available)) { stockWriteAllowed = false; heldOnceItems.push({ product: productName, action: stockAction === 'deny' ? 'close waits for a second run' : 'open waits for a second run' }); }
               else if (!flipLimiter.tryFlip(vendorKey)) { stockWriteAllowed = false; }
               else if (autoApproveOos) autoApprovedItems.push({ product: productName, action: stockAction === 'deny' ? 'closed' : 'opened' });
