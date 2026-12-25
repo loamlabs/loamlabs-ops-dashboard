@@ -38,7 +38,7 @@ test('a post never gets more than 5 hashtags from the lists, and short lists use
 
 test('the pointer moves only when a NEW post is first saved; editing or reopening a saved post never moves it', async () => {
   const api = read('pages/api/social.js');
-  assert.match(api, /action === 'save' && !body\.id && out && out\.ok[\s\S]*advanceHashtags/);
+  assert.match(api, /if \(action === 'save'\) \{[\s\S]*?if \(!body\.id && out && out\.ok\)[\s\S]*?advanceHashtags[\s\S]*?\}\s*else if \(action === 'move'\)/);   // inside the save branch, chain continues (the real handler is run in social-api-chain.test.js)
   // the same rule, run against the real save and a memory store
   const store = createMemorySocialStore();
   await store.kvSet('default_hashtags', setting());
