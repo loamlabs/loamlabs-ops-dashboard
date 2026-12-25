@@ -85,7 +85,7 @@ export default function CurrencyPricing({ getAuth }) {
 
       {view.missingTable && <div className="mb-4 p-4 rounded-xl bg-red-600 text-white font-bold text-sm">The storage table does not exist yet. Run CURRENCY_PRICING_TABLE.sql once in Supabase (SQL Editor), then reload this page.</div>}
       {rateBad && <div className="mb-4 p-4 rounded-xl bg-red-600 text-white font-bold text-sm flex items-center gap-2"><AlertTriangle size={16} /> {view.rateProblem || (view.rate.date ? `The newest exchange rate is from ${view.rate.date}, more than ${view.rate.maxAgeDays} days old.` : 'No exchange rate has been read yet. Press Check now.')} No proposals are made until a fresh rate is read.</div>}
-      {view.window.blocked && <div className="mb-4 p-3 rounded-xl bg-amber-100 text-amber-900 font-bold text-xs">Store writes are blocked right now ({view.window.label} Eastern). Approve and Undo will refuse until the window ends.</div>}
+      {view.window.blocked && <div className="mb-4 p-3 rounded-xl bg-amber-100 text-amber-900 font-bold text-xs">Store writes are blocked right now ({view.window.label} Eastern). Approve is queued and applies when the window ends; Undo refuses until then.</div>}
       {note && <div className={`mb-4 p-3 rounded-xl font-bold text-sm ${note.kind === 'ok' ? 'bg-green-100 text-green-900' : 'bg-red-100 text-red-800'}`}>{note.text}</div>}
 
       <div className="mb-6 p-4 bg-white rounded-2xl border border-zinc-200 text-xs text-zinc-600 flex flex-wrap gap-x-8 gap-y-1">
@@ -99,6 +99,17 @@ export default function CurrencyPricing({ getAuth }) {
         <button disabled={!!busy || !input.trim()} onClick={async () => { const out = await act('add', { action: 'add', input }, (d) => `Added "${d.title}" (${d.variants} variants), paused. Enter the vendor cost, save, then Activate.`); if (out) { setInput(''); setOpen((o) => ({ ...o, [out.productId]: true })); } }} className={`${btn} bg-blue-600 text-white border-blue-600 flex items-center gap-1`}><Plus size={14} /> Add product</button>
         {paused.length > 1 && <button disabled={!!busy} onClick={async () => { if (!window.confirm(`Activate all ${paused.length} paused products that have a cost? From then on the daily check makes proposals for them. No price is written until you press Approve.`)) return; for (const [pid] of paused) await call({ action: 'save', productId: pid, patch: { active: true } }); await act('check', { action: 'check' }, `Activated ${paused.length} products and checked. Nothing was written to the store.`); }} className={`${btn} bg-green-600 text-white border-green-600`}>Activate all {paused.length} paused</button>}
       </div>
+
+      {Object.keys(view.held || {}).length > 0 && (
+        <div className="mb-6 p-4 rounded-2xl border-2 border-zinc-300 bg-zinc-50">
+          <div className="text-[10px] font-black uppercase text-zinc-600 mb-1">Waiting period (not in the approvals list, no email yet)</div>
+          <div className="text-[11px] text-zinc-500 mb-2">A lower price waits {Math.max(...Object.values(view.held).map((h) => h.holdDays))} days. If the number still holds when the wait ends, it is proposed and emailed. If it stops being lower, the clock resets and nothing is sent.</div>
+          {Object.entries(view.held).map(([pid, h]) => {
+            const groups = Object.values(h.items.reduce((g, i) => { const k = `${i.old}|${i.new}|${i.day}`; g[k] = g[k] || { ...i, n: 0 }; g[k].n++; return g; }, {}));
+            return <div key={pid} className="py-1 text-sm text-zinc-900 border-t border-zinc-200"><b>{h.title}</b>{groups.map((g, i) => <div key={i} className="ml-3 text-xs"><b>Day {g.day} of {h.holdDays}</b>: {g.n} variant{g.n === 1 ? '' : 's'} {money(g.old)} → {money(g.new)} <span className="text-zinc-500">(waiting since {g.since})</span></div>)}</div>;
+          })}
+        </div>
+      )}
 
       {products.length === 0 && <div className="text-zinc-400 text-sm font-bold">No products yet. Paste a product ID above.</div>}
 
@@ -131,7 +142,7 @@ export default function CurrencyPricing({ getAuth }) {
                 <div className="text-[10px] font-black uppercase text-amber-800 mb-2">Proposal · 1 {pr.currency} = ${pr.rate} (rate of {pr.rateDate})</div>
                 {groups.map((g, i) => <div key={i} className="text-sm text-zinc-900"><b>{g.n}</b> variant{g.n === 1 ? '' : 's'}: {money(g.old)} → <b>{money(g.new)}</b> <span className={g.direction === 'lower' ? 'text-blue-700 font-bold' : 'text-zinc-500'}>({g.direction === 'lower' ? 'LOWER' : 'raise'}; margin {pct(g.marginOld)} → {pct(g.marginNew)})</span></div>)}
                 <div className="mt-3 flex flex-wrap gap-2">
-                  <button disabled={!!busy} onClick={() => { if (window.confirm(`Write the new price to ${pr.items.length} variant(s) of "${p.title}" in Shopify now?`)) act('approve' + pid, { action: 'approve', productId: pid }, (o) => `Approved: ${o.written} price(s) written to Shopify and read back.${o.compareAtLeftAlone ? ` Compare-at left alone on ${o.compareAtLeftAlone}.` : ''}`); }} className={`${btn} bg-green-600 text-white border-green-600`}>Approve ({pr.items.length})</button>
+                  <button disabled={!!busy} onClick={() => { if (window.confirm(`Write the new price to ${pr.items.length} variant(s) of "${p.title}" in Shopify now?`)) act('approve' + pid, { action: 'approve', productId: pid }, (o) => o.queued ? `Queued: store writes are blocked right now, so this approval will apply at ${o.applyAt} after a fresh check${o.alreadyQueued ? ' (it was already queued)' : ''}. Cancel it from the Queued approvals box above.` : `Approved: ${o.written} price(s) written to Shopify and read back.${o.compareAtLeftAlone ? ` Compare-at left alone on ${o.compareAtLeftAlone}.` : ''}`); }} className={`${btn} bg-green-600 text-white border-green-600`}>Approve ({pr.items.length})</button>
                   <button disabled={!!busy} onClick={() => act('dry' + pid, { action: 'approve', productId: pid, dryRun: true }, (o) => `Test only, nothing written: Approve would set ${o.count} variant(s), for example "${o.changes[0].title}" ${money(o.changes[0].old)} to ${money(o.changes[0].new)}.${o.wouldBeBlocked ? ` Right now it would refuse: store writes are blocked (${o.wouldBeBlocked}).` : ''}`)} className={`${btn} bg-white text-zinc-700 border-zinc-300`}>Test approve (writes nothing)</button>
                 </div>
               </div>

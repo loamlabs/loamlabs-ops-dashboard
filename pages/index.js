@@ -21,6 +21,7 @@ const Insights = dynamic(() => import('../components/tabs/Insights'), { ssr: fal
 const AdminModule = dynamic(() => import('../components/tabs/AdminModule'), { ssr: false, loading: TabLoading });
 const ShopHealth = dynamic(() => import('../components/tabs/ShopHealth'), { ssr: false, loading: TabLoading });
 const OrderSheet = dynamic(() => import('../components/tabs/OrderSheet'), { ssr: false, loading: TabLoading });
+const QueuedApprovals = dynamic(() => import('../components/QueuedApprovals'), { ssr: false });
 const CurrencyPricing = dynamic(() => import('../components/tabs/CurrencyPricing'), { ssr: false, loading: TabLoading });
 const Social = dynamic(() => import('../components/tabs/Social'), { ssr: false, loading: TabLoading });
 const HubSound = dynamic(() => import('../components/tabs/HubSound'), { ssr: false, loading: TabLoading });   // opened by a click only; never loaded in the background (its list read goes to GitHub and Shopify)
@@ -2129,6 +2130,15 @@ return { isValid: missing.length === 0, missingFields: missing };
   const bulkApproveChanges = async () => {
     setLoading(true);
     try {
+      // inside a blocked store-write window the approval is QUEUED (applied when the window ends); outside one this is the same call as before
+      const auth = password || localStorage.getItem('loam_ops_auth');
+      const wres = await fetch('/api/approvals', { headers: { 'x-dashboard-auth': auth } }).then((r) => r.json()).catch(() => null);
+      if (wres && wres.window && wres.window.blocked) {
+        const items = selectedRules.map((id) => { const r = rules.find((x) => x.id === id); return r && r.needs_review ? { id: String(id), s: r.review_reason || null } : null; }).filter(Boolean);
+        const q = items.length ? await fetch('/api/approvals', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-dashboard-auth': auth }, body: JSON.stringify({ action: 'approve', kind: 'watcher', items }) }).then((r) => r.json()) : null;
+        showNotification(q && q.status === 'queued' ? `Queued: ${q.queued.length} approval(s) will apply at ${q.applyAt}.` : 'Store writes are blocked right now and none of the selected items is waiting for approval, so nothing was queued.', q && q.status === 'queued' ? undefined : 'error');
+        setSelectedRules([]); setLoading(false); return;
+      }
       await runSelectiveSync(selectedRules, true, true);
       showNotification(`Changes Approved and Pushed to Shopify for ${selectedRules.length} items.`);
     } catch(e) { console.error(e); showNotification('Error approving changes.', 'error'); }
@@ -2746,6 +2756,7 @@ return { isValid: missing.length === 0, missingFields: missing };
 
       <main className="flex-grow ml-64 p-6 md:p-12 overflow-auto min-h-screen">
         
+        {(activeTab === 'vendors' || activeTab === 'currency_pricing') && <QueuedApprovals getAuth={() => password || localStorage.getItem('loam_ops_auth')} onChange={() => { if (activeTab === 'vendors') fetchRules(); }} />}
         {activeTab === 'vendors' ? (
           <VendorWatcher {...{ vendorConnections, filteredRules, rules, handleAutoImport, loading, runManualSync, fetchRules, selectedVendors, setSelectedVendors, visibleVendorNames, vendorLogos, toggleVendor, setVisibleCount, syncFilter, setSyncFilter, registrySearch, setRegistrySearch, selectedRules, setSelectedRules, bulkSetAutoSync, bulkSetPriceAdjust, bulkSetCompareAt, runSelectiveSync, setShowBulkEditModal, bulkDelete, bulkIgnore, paginatedRules, handleCheckboxClick, toggleAutoSync, setEditingRule, deleteRule, visibleCount, bulkApproveChanges }} />
         ) : activeTab === 'bti_sync' ? (
