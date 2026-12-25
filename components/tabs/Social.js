@@ -7,6 +7,8 @@ import SocialPhotoEditor, { saveEditedUpload, nasEditPatch } from './SocialPhoto
 import SocialLeaveDialog from './SocialLeaveDialog';
 import SocialCaptionBox from './SocialCaptionBox';
 import SocialTagBook from './SocialTagBook';
+import SocialHashtags from './SocialHashtags';
+import { defaultCaption } from '../../lib/social-tags';
 import { matchTags } from '../../lib/social-tags';
 
 // Social tab: a calendar of scheduled posts (Instagram first). Stage 1: the publisher is a MOCK, nothing is sent to Instagram.
@@ -22,7 +24,7 @@ const addDays = (s, n) => { const [y, m, d] = s.split('-').map(Number); const t 
 const weekdayOf = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)).getUTCDay(); };
 const time12 = (iso) => { const l = easternLabel(iso); return l ? l.split(', ').pop() : ''; };
 const dayTitle = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d, 12)).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }); };
-const blank = (date) => ({ id: null, status: 'draft', platform: 'instagram', date, time: '18:30', data: { type: 'photo', caption: '', firstComment: '', alsoFacebook: false, tagRefs: [], media: [] }, result: null });
+const blank = (date, caption = '') => ({ id: null, status: 'draft', platform: 'instagram', date, time: '18:30', data: { type: 'photo', caption, firstComment: '', alsoFacebook: true, tagRefs: [], media: [] }, result: null });
 
 export default function Social({ getAuth }) {
   const today = easternParts(new Date()).date;
@@ -35,6 +37,7 @@ export default function Social({ getAuth }) {
   const [dragOver, setDragOver] = useState('');
   const [picker, setPicker] = useState(null);               // null = closed, otherwise the set of picked file names
   const [photoEdit, setPhotoEdit] = useState(null);         // the id of the photo open in the photo editor
+  const [showHashtags, setShowHashtags] = useState(false);   // the default hashtags screen
   const [showTags, setShowTags] = useState(false);       // the tag book screen
   const [asking, setAsking] = useState(false);              // the "changes are not saved" popup
   const fileInput = useRef(null);
@@ -92,6 +95,9 @@ export default function Social({ getAuth }) {
 
   const tags = (info && info.tags) || [];
   const tagsMissing = !!(info && info.tagsMissing);
+  const hashtagSetting = (info && info.defaultHashtags) || { on: true, list: [] };
+  const newPost = (d) => blank(d, defaultCaption(hashtagSetting));   // a new post starts with Facebook ticked and the default hashtags at the bottom
+  const saveHashtags = async (h) => { const d = await api({ action: 'hashtags_save', hashtags: h }); if (d && d.ok) await load(); return d; };
   const addTag = async (tag) => { const d = await api({ action: 'tag_save', tag }); if (d && d.ok) await load(); return d; };
   const posts = (info && info.posts) || [];
   const byDay = useMemo(() => { const m = {}; posts.forEach((p) => { if (!p.scheduled_at) return; const d = easternParts(new Date(p.scheduled_at)).date; (m[d] = m[d] || []).push(p); }); Object.values(m).forEach((l) => l.sort((x, y) => (x.scheduled_at < y.scheduled_at ? -1 : 1))); return m; }, [posts]);
@@ -176,7 +182,7 @@ export default function Social({ getAuth }) {
   const dayCell = (d, tall) => {
     const inMonth = view !== 'month' || Number(d.split('-')[1]) === range.month;
     return (
-      <div key={d} onClick={() => openWindow(blank(d))} onDragOver={(ev) => { ev.preventDefault(); setDragOver(d); }} onDragLeave={() => setDragOver('')}
+      <div key={d} onClick={() => openWindow(newPost(d))} onDragOver={(ev) => { ev.preventDefault(); setDragOver(d); }} onDragLeave={() => setDragOver('')}
         onDrop={(ev) => { ev.preventDefault(); setDragOver(''); const id = ev.dataTransfer.getData('text/post-id'); if (id) act('move', { action: 'move', id, date: d }, 'Moved. The time of day stayed the same.'); }}
         className={`${tall ? 'min-h-[260px]' : 'min-h-[104px]'} p-2 border border-zinc-200 cursor-pointer ${inMonth ? 'bg-white' : 'bg-zinc-50'} ${dragOver === d ? 'ring-2 ring-blue-400' : ''} ${d === today ? 'outline outline-2 outline-black -outline-offset-2' : ''}`}>
         <div className={`text-[11px] font-black mb-1 ${inMonth ? 'text-zinc-700' : 'text-zinc-300'}`}>{Number(d.split('-')[2])}</div>
@@ -223,7 +229,8 @@ export default function Social({ getAuth }) {
         <div className="flex flex-wrap items-center gap-2">
           {['month', 'week', 'list'].map((v) => <button key={v} onClick={() => setView(v)} className={`${btn} ${view === v ? 'bg-black text-white border-black' : 'bg-white text-zinc-500 border-zinc-300'}`}>{v}</button>)}
           <button onClick={() => setShowTags(true)} className={`${btn} bg-white text-zinc-700 border-zinc-300`}>Tag book</button>
-          <button onClick={() => openWindow(blank(today))} className={`${btn} bg-blue-600 text-white border-blue-600 flex items-center gap-1`}><Plus size={14} /> New post</button>
+          <button onClick={() => setShowHashtags(true)} className={`${btn} bg-white text-zinc-700 border-zinc-300`}>Default hashtags</button>
+          <button onClick={() => openWindow(newPost(today))} className={`${btn} bg-blue-600 text-white border-blue-600 flex items-center gap-1`}><Plus size={14} /> New post</button>
         </div>
       </div>
 
@@ -371,7 +378,7 @@ export default function Social({ getAuth }) {
             {!readOnly && <div className="mb-3"><button disabled={!edit.data.caption.trim() || !!busy} onClick={async () => { const name = window.prompt('Name for this snippet (for example: MTB hashtags). The whole caption text is saved under it.'); if (!name) return; const d = await api({ action: 'snippets', snippets: [...((info && info.snippets) || []).filter((s) => s.name !== name), { name, text: edit.data.caption }] }); if (d.ok) setInfo((x) => ({ ...x, snippets: d.snippets })); }} className="text-[10px] font-bold text-blue-700 underline">Save this caption text as a snippet</button></div>}
 
             <label className="block text-[10px] font-black uppercase text-zinc-500 mb-1">First comment (optional, for hashtags; posted right after the post once Instagram is connected)</label>
-            <textarea disabled={readOnly} value={edit.data.firstComment} onChange={(e) => setData({ firstComment: e.target.value })} rows={2} className="w-full p-3 rounded-xl border border-zinc-300 text-sm mb-3" />
+            <textarea disabled={readOnly} value={edit.data.firstComment} onChange={(e) => setData({ firstComment: e.target.value })} spellCheck lang="en-US" rows={2} className="w-full p-3 rounded-xl border border-zinc-300 text-sm mb-3" />
 
             <div className="grid grid-cols-2 gap-3 mb-3">
               <label className="text-[10px] font-black uppercase text-zinc-500">Collaborators (up to 3 Instagram names; they must accept the invite)
@@ -393,6 +400,7 @@ export default function Social({ getAuth }) {
         </div>
       )}
 
+      {showHashtags && <SocialHashtags setting={hashtagSetting} onSave={saveHashtags} onClose={() => setShowHashtags(false)} />}
       {showTags && <SocialTagBook tags={tags} tagsMissing={tagsMissing} api={api} onChanged={load} onClose={() => setShowTags(false)} />}
 
       {edit && asking && <SocialLeaveDialog title="You have changes that are not saved."
