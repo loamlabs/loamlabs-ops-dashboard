@@ -178,6 +178,12 @@ test('hold: raises pass at once; a lower price waits holdDays from the day it fi
   r = P.applyLowerHold({ items: [low(149)], prevHeld: held, oldProposal: null, today: iso(6), holdDays: 7 }); held = r.held; assert.equal(r.items.length, 0);
   r = P.applyLowerHold({ items: [low(148)], prevHeld: held, oldProposal: null, today: iso(7), holdDays: 7 }); assert.deepEqual(r.items.map((i) => i.new), [148]);
 });
+test('hold: a brand-new lower price counts its 7 days from the first low day, not after the 7-check counter', () => {
+  const low = { variantId: 'l', direction: 'lower', old: 200, new: 150 }; const days = ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06', '2026-12-07'];
+  const a = P.applyLowerHold({ items: [low], prevHeld: {}, oldProposal: null, today: '2026-12-07', holdDays: 7, lowDays: { l: days } });   // 7th low check
+  assert.equal(a.held.l.since, '2026-12-01'); assert.equal(a.items.length, 0, 'day 7 of 7: still waiting');
+  assert.equal(P.applyLowerHold({ items: [low], prevHeld: a.held, oldProposal: null, today: '2026-12-08', holdDays: 7, lowDays: { l: [...days, '2026-12-08'] } }).items.length, 1, 'released on the 8th day = 7 days after the first low day');
+});
 test('hold: a proposal made before this rule (Dec 23) starts its clock on that day and is released around Dec 30', () => {
   const old = { createdAt: '2026-12-23T14:05:00Z', items: [{ variantId: 'l', direction: 'lower' }] }; const low = { variantId: 'l', direction: 'lower', old: 200, new: 150 };
   const a = P.applyLowerHold({ items: [low], prevHeld: {}, oldProposal: old, today: '2026-12-26', holdDays: 7 }); assert.equal(a.items.length, 0); assert.equal(a.held.l.since, '2026-12-23');
@@ -219,28 +225,30 @@ test('Currency Pricing: a LOWER price is held silently (no proposal, no email) a
   for (let n = 0; n <= 16; n++) { await check(s, n, { sendEmail: send, approveLink }); const st = await store0(s); if (!released && st.proposals['10000001']) released = n; }
   const first = P.daysBetween('2026-12-01', '2026-12-01');
   assert.equal(first, 0);
-  // counted days 0..6 -> the lower proposal appears on day 6 (7th check); it is held 7 more days -> proposed on day 13
-  assert.equal(released, 13, 'proposed on day 13 = 6 (7th low check) + 7');
+  // first low day = day 0; the 7th low check is day 6 (still waiting); the proposal appears on day 7
+  assert.equal(released, 7, 'proposed on day 7: the wait is 7 days in total, counted from the first low day (day 0)');
   assert.equal(mails.length, 1, 'one email, only when the hold ended'); assert.match(mails[0].html, /Approve all \(1\)/); assert.match(mails[0].html, /LOWER/);
   assert.deepEqual(links[0].map((l) => l.id), ['10000001']); assert.equal(s.gql.writes().length, 0);
 });
 async function store0(s) { return s.store.get('state'); }
 test('Currency Pricing: while held, the page shows "day N of 7" and the approvals list has nothing', async () => {
   const s = await currencySetup(300);
-  for (let n = 0; n <= 9; n++) await check(s, n);       // proposal would appear on day 6; held from day 6; day 9 = day 4 of 7
-  const v = await getView({ store: s.store, now: day(9) });
+  for (let n = 0; n <= 4; n++) await check(s, n);       // first low day = day 0; day 4 is day 5 of 7 (the 7-check counter is still running, so nothing is held yet)
+  assert.deepEqual(Object.keys((await getView({ store: s.store, now: day(4) })).held), []);
+  for (let n = 5; n <= 6; n++) await check(s, n);      // the 7th low check (day 6) ends the counting; the item is now waiting out the last day
+  const v = await getView({ store: s.store, now: day(6) });
   assert.deepEqual(Object.keys(v.proposals), []); assert.equal(Object.keys(v.held).length, 1);
-  const h = v.held['10000001']; assert.equal(h.holdDays, 7); assert.deepEqual([...new Set(h.items.map((i) => i.day))], [4]); assert.equal(h.items.length, 2);
+  const h = v.held['10000001']; assert.equal(h.holdDays, 7); assert.deepEqual([...new Set(h.items.map((i) => i.day))], [7]); assert.equal(h.items.length, 2);
 });
 test('Currency Pricing: if the lower number stops holding, the clock resets and nothing is sent', async () => {
   const s = await currencySetup(300); const mails = [];
-  for (let n = 0; n <= 9; n++) await check(s, n, { sendEmail: async (a) => mails.push(a) });
+  for (let n = 0; n <= 6; n++) await check(s, n, { sendEmail: async (a) => mails.push(a) });   // day 6: held, one day from release
   s.products['10000001'].variants.forEach((v) => { v.price = 168.99; });        // the store price is now in line with the needed price
-  await check(s, 10, { sendEmail: async (a) => mails.push(a) });
+  await check(s, 7, { sendEmail: async (a) => mails.push(a) });
   let st = await store0(s); assert.deepEqual(st.held, {}); assert.deepEqual(st.proposals, {});
   s.products['10000001'].variants.forEach((v) => { v.price = 300; });
-  for (let n = 11; n <= 20; n++) await check(s, n, { sendEmail: async (a) => mails.push(a) });
-  assert.equal(mails.length, 0, 'nothing was said: the counter and the hold both started again from day 11');
+  for (let n = 8; n <= 14; n++) await check(s, n, { sendEmail: async (a) => mails.push(a) });
+  assert.equal(mails.length, 0, 'nothing was said: the clock started again on day 8 and the new wait is not over');
   st = await store0(s); assert.deepEqual(Object.keys(st.proposals), []);
 });
 test('Currency Pricing: raises are proposed and emailed at once (with the button)', async () => {
