@@ -41,8 +41,8 @@ test('what stops a post from being scheduled', () => {
   assert.match(S.scheduleProblems(post({ scheduled_at: '2026-12-14T16:00:00Z' }), NOW).join(' '), /in the past/);
   assert.match(S.scheduleProblems(post({ scheduled_at: null }), NOW).join(' '), /Pick a day/);
   assert.match(S.scheduleProblems(post({ data: { type: 'photo', media: [img()], caption: 'x'.repeat(2201) } }), NOW).join(' '), /2201 characters; the limit is 2200/);
-  assert.match(S.scheduleProblems(post({ data: { type: 'photo', media: [img()], caption: Array.from({ length: 31 }, (_, i) => '#t' + i).join(' ') } }), NOW).join(' '), /31 hashtags; the limit is 30/);
-  assert.match(S.scheduleProblems(post({ data: { type: 'photo', media: [img()], caption: Array.from({ length: 20 }, (_, i) => '#t' + i).join(' '), firstComment: Array.from({ length: 11 }, (_, i) => '#c' + i).join(' ') } }), NOW).join(' '), /together have 31 hashtags/);
+  assert.equal(S.LIMITS.hashtags, 5);   // Instagram takes 5 hashtags per post now
+  assert.ok(!/hashtag/.test(S.scheduleProblems(post({ data: { type: 'photo', media: [img()], caption: Array.from({ length: 31 }, (_, i) => '#t' + i).join(' ') } }), NOW).join(' ')), 'too many hashtags is a warning in the window, not a reason to refuse scheduling');
 });
 
 test('due, waiting, and Missed after 60 minutes', () => {

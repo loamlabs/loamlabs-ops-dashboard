@@ -55,7 +55,7 @@ test('token to Instagram text (@handle) and to Facebook text (Page name; display
   assert.equal(T.facebookText('Hi @dtswiss_bikes', [{ handle: 'bad handle!', display: 'x', fb: 'y' }]), 'Hi @dtswiss_bikes', 'a malformed reference is dropped');
 });
 
-test('limits: more than 20 @tags is warned (Instagram allows 20 @ tags in a caption; 30 is the hashtag limit)', () => {
+test('limits: more than 20 @tags is warned (Instagram allows 20 @ tags in a caption; the hashtag limit is 5)', () => {
   const many = (n) => Array.from({ length: n }, (_, i) => `@acct${i}`).join(' ');
   assert.equal(T.tagWarning(many(20)), ''); assert.match(T.tagWarning(many(21)), /21 @tags; Instagram allows 20/);
   assert.equal(T.tagCount('@a @A @b'), 2, 'the same account twice counts once');

@@ -58,11 +58,11 @@ test('Facebook default: a new post starts ticked; a saved post keeps its own val
 });
 
 test('default hashtags: cleaning, order, on/off, empty list, new-post text', () => {
-  assert.deepEqual(T.cleanDefaultHashtags({ on: true, list: ['mtb', '#Wheels', 'MTB', ' #bike life ', '', 5] }), { on: true, list: ['#mtb', '#Wheels', '#bikelife', '#5'] });
-  assert.deepEqual(T.cleanDefaultHashtags(null), { on: true, list: [] });
+  assert.deepEqual(T.cleanDefaultHashtags({ on: true, list: ['mtb', '#Wheels', 'MTB', ' #bike life ', '', 5] }), { on: true, pinned: [], pool: ['#mtb', '#Wheels', '#bikelife', '#5'], slots: 2, next: 0 });   // an older saved list becomes the pool
+  assert.deepEqual(T.cleanDefaultHashtags(null), { on: true, pinned: [], pool: [], slots: 2, next: 0 });
   assert.equal(T.defaultCaption(null), '');                                        // starts EMPTY
-  assert.equal(T.defaultCaption({ on: true, list: ['mtb', 'wheels'] }), '\n\n#mtb #wheels');
-  assert.equal(T.defaultCaption({ on: false, list: ['mtb'] }), '');
+  assert.equal(T.defaultCaption({ on: true, pinned: ['mtb', 'wheels'] }), '\n\n#mtb #wheels');
+  assert.equal(T.defaultCaption({ on: false, pinned: ['mtb'] }), '');
   assert.match(tab, /blank\(d, defaultCaption\(hashtagSetting\)\)/);
   assert.match(tab, /Default hashtags<\/button>/);
 });
@@ -83,6 +83,6 @@ test('default hashtags are stored with the other Social settings (one small read
   assert.match(api, /defaultHashtags = cleanDefaultHashtags\(await store\.kvGet\('default_hashtags', null\)\)/);
   assert.match(api, /action === 'hashtags_save'[\s\S]*kvSet\('default_hashtags', setting\)/);
   const store = createMemorySocialStore();
-  await store.kvSet('default_hashtags', T.cleanDefaultHashtags({ on: true, list: ['mtb'] }));
-  assert.deepEqual(T.cleanDefaultHashtags(await store.kvGet('default_hashtags', null)), { on: true, list: ['#mtb'] });
+  await store.kvSet('default_hashtags', T.cleanDefaultHashtags({ on: true, pinned: ['mtb'] }));
+  assert.deepEqual(T.cleanDefaultHashtags(await store.kvGet('default_hashtags', null)), { on: true, pinned: ['#mtb'], pool: [], slots: 2, next: 0 });
 });

@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { Resend } from 'resend';
 import { createSupabaseSocialStore } from '../../lib/social-store';
-import { cleanTag, tagProblems, usedTagIds, cleanDefaultHashtags } from "../../lib/social-tags";
+import { cleanTag, tagProblems, usedTagIds, cleanDefaultHashtags, advanceHashtags } from "../../lib/social-tags";
 import { importRows, planImport, chunk, newBatchId } from "../../lib/social-import";
 import { savePost, movePost, duplicatePost, deletePost, publishDue, createMockPublisher } from '../../lib/social-run';
 import { LIMITS, TYPES, PLATFORMS, LATE_MINUTES } from '../../lib/social';
@@ -16,7 +16,7 @@ export const config = { maxDuration: 60 };   // publishing a post can take sever
 
 // /api/social   (dashboard password; the clock call "tick" also accepts the cron secret)
 //   GET  ?from=ISO&to=ISO      posts in that range plus drafts without a time, the caption snippets, the limits
-//   POST { action }            save | move | duplicate | delete | hashtags_save (default hashtags: { on, list }) | snippets | looks (saved photo looks) | nas_want (ask for editing copies) | upload_url | discard_uploads (files of a window closed without saving) | tick
+//   POST { action }            save | move | duplicate | delete | hashtags_save (default hashtags: { on, pinned, pool, slots }) | snippets | looks (saved photo looks) | nas_want (ask for editing copies) | upload_url | discard_uploads (files of a window closed without saving) | tick
 //   POST from the NAS job (cron secret): nas_peek (anything new? no database) | tick | nas_check (one read: the posts) |
 //        nas_sync (folder list in, work list out) | nas_upload_url | nas_prepared | nas_work_done (an editing copy)
 //   POST here (dashboard): the Social tab is in front (no database)
@@ -79,6 +79,8 @@ export default async function handler(req, res) {
 
         let out;
         if (action === 'save') out = await savePost({ store, id: body.id || null, input: body.post || {}, intent: body.intent === 'schedule' ? 'schedule' : 'draft', now });
+        // the hashtag rotation moves only when a NEW post is saved for the first time (one small write); reopening or editing a saved post never moves it
+        if (action === 'save' && !body.id && out && out.ok) { try { await store.kvSet('default_hashtags', advanceHashtags(await store.kvGet('default_hashtags', null))); } catch (e) { /* the post is saved; the rotation stays where it was */ } }
         else if (action === 'move') out = await movePost({ store, id: body.id, date: body.date, now });
         else if (action === 'duplicate') out = await duplicatePost({ store, id: body.id });
         else if (action === 'delete') out = await deletePost({ store, id: body.id });
@@ -95,7 +97,8 @@ export default async function handler(req, res) {
             }
         }
         else if (action === 'hashtags_save') {
-            const setting = cleanDefaultHashtags(body.hashtags);
+            const before = cleanDefaultHashtags(await store.kvGet('default_hashtags', null));
+            const setting = cleanDefaultHashtags({ ...(body.hashtags || {}), next: before.next });   // the lists come from the page; where the rotation stands stays with the server
             await store.kvSet('default_hashtags', setting);
             out = { ok: true, defaultHashtags: setting };
         }
