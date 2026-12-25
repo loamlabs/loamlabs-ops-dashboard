@@ -78,9 +78,11 @@ export default async function handler(req, res) {
         if (store.missingTable) return res.status(409).json({ error: 'The storage tables do not exist yet. Run SOCIAL_TABLES.sql once in Supabase (SQL Editor).' });
 
         let out;
-        if (action === 'save') out = await savePost({ store, id: body.id || null, input: body.post || {}, intent: body.intent === 'schedule' ? 'schedule' : 'draft', now });
-        // the hashtag rotation moves only when a NEW post is saved for the first time (one small write); reopening or editing a saved post never moves it
-        if (action === 'save' && !body.id && out && out.ok) { try { await store.kvSet('default_hashtags', advanceHashtags(await store.kvGet('default_hashtags', null))); } catch (e) { /* the post is saved; the rotation stays where it was */ } }
+                if (action === 'save') {
+            out = await savePost({ store, id: body.id || null, input: body.post || {}, intent: body.intent === 'schedule' ? 'schedule' : 'draft', now });
+            // the hashtag rotation moves only when a NEW post is saved for the first time (one small write); reopening or editing a saved post never moves it
+            if (!body.id && out && out.ok) { try { await store.kvSet('default_hashtags', advanceHashtags(await store.kvGet('default_hashtags', null))); } catch (e) { /* the post is saved; the rotation stays where it was */ } }
+        }
         else if (action === 'move') out = await movePost({ store, id: body.id, date: body.date, now });
         else if (action === 'duplicate') out = await duplicatePost({ store, id: body.id });
         else if (action === 'delete') out = await deletePost({ store, id: body.id });
