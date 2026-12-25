@@ -95,7 +95,7 @@ export default function Social({ getAuth }) {
 
   const tags = (info && info.tags) || [];
   const tagsMissing = !!(info && info.tagsMissing);
-  const hashtagSetting = (info && info.defaultHashtags) || { on: true, list: [] };
+  const hashtagSetting = (info && info.defaultHashtags) || { on: true, pinned: [], pool: [], slots: 2, next: 0 };
   const newPost = (d) => blank(d, defaultCaption(hashtagSetting));   // a new post starts with Facebook ticked and the default hashtags at the bottom
   const saveHashtags = async (h) => { const d = await api({ action: 'hashtags_save', hashtags: h }); if (d && d.ok) await load(); return d; };
   const addTag = async (tag) => { const d = await api({ action: 'tag_save', tag }); if (d && d.ok) await load(); return d; };
