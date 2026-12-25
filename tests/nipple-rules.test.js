@@ -67,3 +67,11 @@ test('the Watcher never changes a product status: only the variant stock policy 
   assert.ok(/inventory_policy: stockAction/.test(src));
   assert.ok(/hasTag\(rule, 'nipples'\)\) return velonixNippleMatch/.test(src));
 });
+
+test('a retail pack rule (Color + Pack Size + Type + Secure Lock) matches exactly one Velonix variant: Pack Size is never compared', () => {
+  const { velonixNippleMatch } = require('../lib/nipple-rules');
+  const titles = ['Polyax / Secure Lock / Green', 'Polyax / Secure Lock / Bright Green', 'Polyax / Non-Secure Lock / Green', 'Classic / Secure Lock / Green'];
+  const rule = { Color: 'Green', 'Pack Size': '80', Type: 'Polyax', 'Secure Lock v Non-Secure Lock': 'Secure Lock', __order: ['Color', 'Pack Size'] };
+  assert.deepEqual(titles.filter((t) => velonixNippleMatch(rule, t)), ['Polyax / Secure Lock / Green']);
+  assert.equal(velonixNippleMatch({ 'Pack Size': '40' }, 'Polyax / Secure Lock / Green'), false);   // nothing but a pack size: no match
+});
