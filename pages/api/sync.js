@@ -844,7 +844,7 @@ const currentBtiFlag = variant.btiMonitor ? (variant.btiMonitor.value === 'true'
               if (!vendorInStock && variant.inventoryPolicy === 'CONTINUE') {
                   needsStockUpdate = true;
                   stockAction = 'deny';
-              } else if (vendorInStock && variant.inventoryPolicy === 'DENY') {
+              } else if (vendorInStock && variant.inventoryPolicy === 'DENY' && !hasTag(rule, 'close-only')) {   // tag 'close-only': the Watcher may close a variant but never opens one (the owner opens what he sells)
                   needsStockUpdate = true;
                   stockAction = 'continue';
               }
