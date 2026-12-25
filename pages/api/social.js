@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import { Resend } from 'resend';
 import { createSupabaseSocialStore } from '../../lib/social-store';
 import { cleanTag, tagProblems, usedTagIds, cleanDefaultHashtags } from "../../lib/social-tags";
+import { importRows, planImport, chunk, newBatchId } from "../../lib/social-import";
 import { savePost, movePost, duplicatePost, deletePost, publishDue, createMockPublisher } from '../../lib/social-run';
 import { LIMITS, TYPES, PLATFORMS, LATE_MINUTES } from '../../lib/social';
 import { cleanListing, nasWork, applyPrepared, cleanupPlan, cleanedResult, discardPlan, pickable, nasAgeMinutes, listingNeedsSave, ACTIVE, jobVersion, workCopyPlan, askWorkCopies, applyWorkCopy } from '../../lib/social-nas';
@@ -97,6 +98,25 @@ export default async function handler(req, res) {
             const setting = cleanDefaultHashtags(body.hashtags);
             await store.kvSet('default_hashtags', setting);
             out = { ok: true, defaultHashtags: setting };
+        }
+        else if (action === 'tag_import' || action === 'tag_import_undo') {
+            const needSql = 'The tag book needs two new columns first. Run SOCIAL_TAGS_IMPORT.sql once in Supabase (SQL Editor).';
+            try {
+                if (action === 'tag_import_undo') {
+                    const batch = String(body.batch || '');
+                    if (!/^imp-[a-z0-9-]{6,40}$/.test(batch)) return res.status(200).json({ ok: false, error: 'No import batch to undo.' });
+                    out = { ok: true, removed: await store.removeTagsByBatch(batch) };
+                } else {
+                    // the new accounts only: a handle already in the tag book is never touched; saved in a few batches of rows
+                    const existing = await store.listTags();
+                    if (store.tagsMissing) return res.status(409).json({ error: 'The tag book table does not exist yet. Run SOCIAL_TAGS_TABLE.sql once in Supabase (SQL Editor).' });
+                    const plan = planImport((Array.isArray(body.handles) ? body.handles : []).slice(0, 5000).map((h) => ({ handle: String(h) })), existing);
+                    const batch = newBatchId(now);
+                    let added = 0;
+                    for (const part of chunk(importRows(plan.items.map((i) => i.handle), batch))) added += await store.insertTags(part);
+                    out = { ok: true, batch, added, skipped: plan.existing + plan.duplicates + plan.bad };
+                }
+            } catch (e) { if (/imported/i.test(String(e.message))) return res.status(409).json({ error: needSql }); throw e; }
         }
         else if (action === 'snippets') {
             const list = (Array.isArray(body.snippets) ? body.snippets : []).slice(0, 40).map((s) => ({ name: String(s.name || '').slice(0, 60), text: String(s.text || '').slice(0, 2200) })).filter((s) => s.name && s.text);
