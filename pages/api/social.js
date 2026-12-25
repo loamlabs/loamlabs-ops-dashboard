@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { Resend } from 'resend';
 import { createSupabaseSocialStore } from '../../lib/social-store';
-import { cleanTag, tagProblems, usedTagIds } from "../../lib/social-tags";
+import { cleanTag, tagProblems, usedTagIds, cleanDefaultHashtags } from "../../lib/social-tags";
 import { savePost, movePost, duplicatePost, deletePost, publishDue, createMockPublisher } from '../../lib/social-run';
 import { LIMITS, TYPES, PLATFORMS, LATE_MINUTES } from '../../lib/social';
 import { cleanListing, nasWork, applyPrepared, cleanupPlan, cleanedResult, discardPlan, pickable, nasAgeMinutes, listingNeedsSave, ACTIVE, jobVersion, workCopyPlan, askWorkCopies, applyWorkCopy } from '../../lib/social-nas';
@@ -15,7 +15,7 @@ export const config = { maxDuration: 60 };   // publishing a post can take sever
 
 // /api/social   (dashboard password; the clock call "tick" also accepts the cron secret)
 //   GET  ?from=ISO&to=ISO      posts in that range plus drafts without a time, the caption snippets, the limits
-//   POST { action }            save | move | duplicate | delete | snippets | looks (saved photo looks) | nas_want (ask for editing copies) | upload_url | discard_uploads (files of a window closed without saving) | tick
+//   POST { action }            save | move | duplicate | delete | hashtags_save (default hashtags: { on, list }) | snippets | looks (saved photo looks) | nas_want (ask for editing copies) | upload_url | discard_uploads (files of a window closed without saving) | tick
 //   POST from the NAS job (cron secret): nas_peek (anything new? no database) | tick | nas_check (one read: the posts) |
 //        nas_sync (folder list in, work list out) | nas_upload_url | nas_prepared | nas_work_done (an editing copy)
 //   POST here (dashboard): the Social tab is in front (no database)
@@ -59,13 +59,14 @@ export default async function handler(req, res) {
             const posts = await store.list({ from: req.query.from, to: req.query.to });
             const snippets = await store.kvGet('snippets', []);
             const tags = await store.listTags();   // the tag book: one small read
+            const defaultHashtags = cleanDefaultHashtags(await store.kvGet('default_hashtags', null));   // one small read, like the snippets
             const listing = await store.kvGet('nas_folder', null);
             const pick = pickable(listing);
             // the job's latest sign: its mark in the cache, or the time of the saved folder list, whichever is newer
             const jobAt = await signal.jobAt(), listAge = nasAgeMinutes(listing, now);
             const ageMinutes = jobAt ? Math.min(listAge === null ? Infinity : listAge, Math.max(0, Math.round((now.getTime() - jobAt) / 60000))) : listAge;
             const nas = { seen: !!listing, ageMinutes, files: pick.files, raw: pick.raw, used: pick.used, ffmpeg: !!(listing && listing.ffmpeg), jobVersion: jobVersion(listing), work: await store.kvGet('nas_work', {}) };
-            return res.status(200).json({ posts, snippets, tags, tagsMissing: store.tagsMissing, looks: cleanSavedLooks(await store.kvGet('looks', [])), nas, meta: publicMeta(meta), tokenInVercel: !!process.env.META_USER_TOKEN, missingTable: store.missingTable, publisher: publisher.name, limits: LIMITS, types: TYPES, platforms: PLATFORMS, lateMinutes: LATE_MINUTES, maxUploadBytes: MAX_UPLOAD_BYTES });
+            return res.status(200).json({ posts, snippets, tags, defaultHashtags, tagsMissing: store.tagsMissing, looks: cleanSavedLooks(await store.kvGet('looks', [])), nas, meta: publicMeta(meta), tokenInVercel: !!process.env.META_USER_TOKEN, missingTable: store.missingTable, publisher: publisher.name, limits: LIMITS, types: TYPES, platforms: PLATFORMS, lateMinutes: LATE_MINUTES, maxUploadBytes: MAX_UPLOAD_BYTES });
         }
         if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
         const body = req.body || {};
@@ -91,6 +92,11 @@ export default async function handler(req, res) {
                 out = { ok: true, tag: body.id ? await store.updateTag(String(body.id), t) : await store.insertTag(t) };
                 if (!out.tag) out = { ok: false, error: 'That tag no longer exists.' };
             }
+        }
+        else if (action === 'hashtags_save') {
+            const setting = cleanDefaultHashtags(body.hashtags);
+            await store.kvSet('default_hashtags', setting);
+            out = { ok: true, defaultHashtags: setting };
         }
         else if (action === 'snippets') {
             const list = (Array.isArray(body.snippets) ? body.snippets : []).slice(0, 40).map((s) => ({ name: String(s.name || '').slice(0, 60), text: String(s.text || '').slice(0, 2200) })).filter((s) => s.name && s.text);
