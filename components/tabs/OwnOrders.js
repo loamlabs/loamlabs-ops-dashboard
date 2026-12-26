@@ -27,7 +27,7 @@ export default function OwnOrders({ getAuth }) {
   const row = view && view.rows.find((r) => r.id === open);
   const build = row ? buildFor(row) : null;
 
-  const askNote = async () => { setMsg(null); try { const p = await call({ action: 'preview', orderId: row.id, build: build.data }); setConfirm({ orderId: row.id, text: p.text }); } catch (e) { setMsg({ bad: true, text: e.message }); } };
+  const askNote = async () => { setMsg(null); try { const p = await call({ action: 'preview', orderId: row.id, build: build.data }); setConfirm({ orderId: row.id, orderName: row.name, customer: row.customerLabel || row.customerName || '(name not available)', text: p.text }); } catch (e) { setMsg({ bad: true, text: e.message }); } };
   const doNote = async () => { try { await call({ action: 'note', orderId: confirm.orderId, build: build.data, confirm: true }); setConfirm(null); setMsg({ text: 'Added to the order note.' }); load(); } catch (e) { setMsg({ bad: true, text: e.message }); setConfirm(null); } };
   const doEmail = async () => { try { await call({ action: 'email', order: { name: row.name, customerName: row.customerName }, build }); setMsg({ text: 'Report emailed to you.' }); } catch (e) { setMsg({ bad: true, text: e.message }); } };
 
@@ -44,6 +44,7 @@ export default function OwnOrders({ getAuth }) {
         <button className={btn + ' bg-white border-zinc-300'} onClick={load} disabled={busy}><RefreshCcw size={12} className="inline mr-1" />{busy ? 'Loading' : 'Refresh'}</button>
       </div>
       {error && <div className="p-3 rounded-xl bg-red-600 text-white text-sm mb-3">{error}</div>}
+      <div className="text-xs text-zinc-500 mb-3" data-testid="help">Shows open orders where the customer sends their own hub or rim.</div>
       {msg && <div className={'p-3 rounded-xl text-sm mb-3 ' + (msg.bad ? 'bg-red-600 text-white' : 'bg-emerald-50 text-emerald-800')}>{msg.text}</div>}
       {view && view.rows.length === 0 && <div className="p-4 rounded-2xl bg-zinc-100 text-sm">No open orders are waiting for a customer's own part.</div>}
       {view && view.rows.length > 0 && (
@@ -51,7 +52,7 @@ export default function OwnOrders({ getAuth }) {
           <thead><tr className="text-left text-[10px] uppercase text-zinc-500"><th className="p-3">Order</th><th className="p-3">Customer</th><th className="p-3">Awaited part</th><th className="p-3">Date</th><th className="p-3">Status</th><th className="p-3">Saved build</th></tr></thead>
           <tbody>{view.rows.map((r) => (
             <tr key={r.id} className={'border-t border-zinc-100 cursor-pointer ' + (open === r.id ? 'bg-zinc-50' : '')} onClick={() => { setOpen(r.id); setMsg(null); }}>
-              <td className="p-3 font-black">{r.name}</td><td className="p-3">{r.customerName}</td><td className="p-3">{r.awaited}</td><td className="p-3">{String(r.createdAt || '').slice(0, 10)}</td>
+              <td className="p-3 font-black">{r.name}</td><td className="p-3">{r.customerLabel || r.customerName || '(name not available)'}</td><td className="p-3">{r.awaited}</td><td className="p-3">{String(r.createdAt || '').slice(0, 10)}</td>
               <td className="p-3"><span className={'px-2 py-1 rounded-full text-[10px] font-black uppercase ' + (CHIP[r.status] || '')}>{r.status}</span></td>
               <td className="p-3" onClick={(e) => e.stopPropagation()}>
                 <select className="border border-zinc-300 rounded-lg p-1 text-xs max-w-[220px]" value={picked[r.id] || ''} onChange={(e) => setPicked({ ...picked, [r.id]: e.target.value })}>
@@ -64,7 +65,7 @@ export default function OwnOrders({ getAuth }) {
       {row && (
         <div className="mt-6 p-5 bg-white rounded-2xl border border-zinc-200">
           <div className="flex flex-wrap items-center gap-2 mb-3">
-            <div className="font-black text-lg mr-auto">{row.name} {row.customerName}</div>
+            <div className="font-black text-lg mr-auto">{row.name} {row.customerLabel || row.customerName}</div>
             <button className={btn + ' bg-black text-white border-black'} disabled={!build} onClick={askNote}><FileText size={12} className="inline mr-1" />Add to order note</button>
             <button className={btn + ' bg-white border-zinc-300'} disabled={!build} onClick={doEmail}><Mail size={12} className="inline mr-1" />Email me the report</button>
             <button className={btn + ' bg-white border-zinc-300'} disabled={!build} onClick={() => window.print()}><Printer size={12} className="inline mr-1" />Print</button>
@@ -72,7 +73,7 @@ export default function OwnOrders({ getAuth }) {
           {!build && <div className="text-sm text-zinc-600">No saved build is matched to this order yet. Pick one in the list above, or save one on your Bench with the job name ending in "Order {O.digitsOf(row.name) ? '#' + O.digitsOf(row.name) : ''}".</div>}
           {sheet && (
             <div className="own-print text-sm" data-testid="sheet">
-              <div className="font-black mb-1">{row.name} {row.customerName}</div>
+              <div className="font-black mb-1">{row.name} {row.customerLabel || row.customerName}</div>
               {sheet.job && <div>Job: {sheet.job}</div>}{sheet.savedAt && <div>Saved: {String(sheet.savedAt).slice(0, 10)}</div>}
               {sheet.wheels.map((w) => (<div key={w.title} className="mt-3"><div className="font-black uppercase">{w.title}</div>
                 <table><tbody>{w.rows.map(([k, v]) => <tr key={k}><td className="pr-4 text-zinc-500">{k}</td><td>{v}</td></tr>)}</tbody></table></div>))}
@@ -82,7 +83,8 @@ export default function OwnOrders({ getAuth }) {
       {confirm && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl p-6 max-w-lg w-full">
-            <div className="font-black mb-2">Add this to the order note?</div>
+            <div className="font-black mb-1">Add this to the note of order {confirm.orderName}?</div>
+            <div className="text-sm mb-2">Customer: {confirm.customer}</div>
             <pre className="text-xs bg-zinc-100 rounded-xl p-3 whitespace-pre-wrap max-h-64 overflow-auto">{confirm.text}</pre>
             <div className="text-sm font-bold text-red-700 my-3">The customer can read the order note.</div>
             <div className="flex gap-2 justify-end"><button className={btn + ' bg-white border-zinc-300'} onClick={() => setConfirm(null)}>Cancel</button><button className={btn + ' bg-black text-white border-black'} onClick={doNote}>Yes, add it</button></div>

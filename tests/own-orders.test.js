@@ -67,3 +67,30 @@ test('the API route: password needed; note without confirm is refused; email sen
   delete process.env.RESEND_API_KEY; delete process.env.REPORT_EMAIL; assert.equal((await run({ action: 'email', order: {}, build: {} })).code, 409);
   assert.equal((await run({ action: 'zzz' })).code, 400);
 });
+
+test('Backend 1 errors (a string code) become plain sentences; the Bench admin error shape too', async () => {
+  const mk = (status, body) => async () => ({ ok: false, status, json: async () => body });
+  for (const code of ['NOT_CONFIGURED', 'UNAUTHORIZED', 'TOO_LARGE', 'RATE_LIMITED', 'BAD_REQUEST', 'ORDER_NOT_FOUND', 'ORDER_CANCELLED', 'NOTE_TOO_LONG', 'SHOPIFY_ERROR']) {
+    await assert.rejects(() => O.previewNote(ENV, mk(400, { ok: false, error: code, message: 'raw words' }), { orderId: 'o', build: {} }), (e) => !/raw words|^[A-Z_]+$/.test(e.message) && e.message.length > 20, code);
+  }
+  await assert.rejects(() => O.previewNote(ENV, mk(404, { ok: false, error: 'ORDER_NOT_FOUND', message: 'x' }), { orderId: 'o', build: {} }), /not found/);
+  await assert.rejects(() => O.previewNote(ENV, mk(409, { ok: false, error: 'ORDER_CANCELLED', message: 'x' }), { orderId: 'o', build: {} }), /cancelled/);
+  await assert.rejects(() => O.loadView(ENV, mk(401, { ok: false, error: { code: 'unauthorized', message: 'Not allowed.' } })), /secret/);
+  await assert.rejects(() => O.loadView(ENV, mk(500, null)), /status 500/);
+});
+test('the confirm flag is our own check and is never sent to Backend 1 (it refuses unknown fields); note sends exactly {action, orderId, build}', async () => {
+  const sent = []; const f = async (u, init) => { sent.push(JSON.parse(init.body)); return { ok: true, json: async () => ({ ok: true, text: 'T', replaced: false }) }; };
+  await O.writeNote(ENV, f, { orderId: '6123456789012', build: { leftMm: 1 }, confirm: true }); await O.previewNote(ENV, f, { orderId: '6123456789012', build: { leftMm: 1 } });
+  assert.deepEqual(Object.keys(sent[0]).sort(), ['action', 'build', 'orderId']); assert.deepEqual(Object.keys(sent[1]).sort(), ['action', 'build', 'orderId']);
+});
+test('an empty customer name shows (name not available); the match still works by order number', async () => {
+  const f = async (url, init) => { const b = JSON.parse(init.body);
+    if (url === ENV.OWN_ORDERS_URL) return { ok: true, json: async () => ({ ok: true, orders: [ORD('#1482', { customerName: '' })] }) };
+    return { ok: true, json: async () => ({ ok: true, items: [B('b1', 'Order #1482', '2026-12-25T00:00:00Z')], nextBefore: null }) }; };
+  const v = await O.loadView(ENV, f); assert.equal(v.rows[0].customerLabel, '(name not available)'); assert.equal(v.rows[0].status, 'Calculated'); assert.equal(v.rows[0].build.id, 'b1');
+});
+test('the email sheet may carry the job name (Jerry\'s own); the page shows the help line, the confirm shows order number and customer', () => {
+  assert.match(O.sheetText(B('a', 'Pat Jones Order #1482', '2026-12-25T00:00:00Z'), { name: '#1482', customerName: '' }), /Job: Pat Jones Order #1482/);
+  const src = require('fs').readFileSync(require('path').join(__dirname, '../components/tabs/OwnOrders.js'), 'utf8');
+  assert.match(src, /Shows open orders where the customer sends their own hub or rim\./); assert.match(src, /Add this to the note of order \{confirm\.orderName\}/); assert.match(src, /The customer can read the order note\./);
+});
