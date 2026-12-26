@@ -24,6 +24,7 @@ const OrderSheet = dynamic(() => import('../components/tabs/OrderSheet'), { ssr:
 const QueuedApprovals = dynamic(() => import('../components/QueuedApprovals'), { ssr: false });
 const CurrencyPricing = dynamic(() => import('../components/tabs/CurrencyPricing'), { ssr: false, loading: TabLoading });
 const Social = dynamic(() => import('../components/tabs/Social'), { ssr: false, loading: TabLoading });
+const OwnOrders = dynamic(() => import('../components/tabs/OwnOrders'), { ssr: false, loading: TabLoading });   // opened by a click only; reads orders and builds when opened
 const HubSound = dynamic(() => import('../components/tabs/HubSound'), { ssr: false, loading: TabLoading });   // opened by a click only; never loaded in the background (its list read goes to GitHub and Shopify)
 // "background code": the same files again, requested once after the dashboard opened. import() only downloads the code; nothing is mounted, so no tab runs and no data is read.
 const BACKGROUND_CODE = [
@@ -2682,6 +2683,7 @@ return { isValid: missing.length === 0, missingFields: missing };
         <nav className="space-y-1 flex-grow">
           <SidebarLink icon={<Package size={18}/>} label="Vendor Watcher" active={activeTab === 'vendors'} onClick={() => setActiveTab('vendors')} />
           <SidebarLink icon={<RefreshCcw size={18}/>} label="BTI Sync" active={activeTab === 'bti_sync'} onClick={() => setActiveTab('bti_sync')} />
+          <SidebarLink icon={<Package size={18}/>} label="Own-component orders" active={activeTab === 'own_orders'} onClick={() => setActiveTab('own_orders')} />
           <SidebarLink icon={<DollarSign size={18}/>} label="Currency Pricing" active={activeTab === 'currency_pricing'} onClick={() => setActiveTab('currency_pricing')} />
           <SidebarLink 
             icon={<Beaker size={18}/>} 
@@ -2771,6 +2773,8 @@ return { isValid: missing.length === 0, missingFields: missing };
           <ShopHealth {...{ HealthCard, rules }} />
         ) : activeTab === 'currency_pricing' ? (
           <CurrencyPricing getAuth={() => password || localStorage.getItem('loam_ops_auth')} />
+        ) : activeTab === 'own_orders' ? (
+          <OwnOrders getAuth={() => password || localStorage.getItem('loam_ops_auth')} />
         ) : activeTab === 'hub_sound' ? (
           <HubSound getAuth={() => password || localStorage.getItem('loam_ops_auth')} />
         ) : activeTab === 'order_sheet' ? (
