@@ -20,8 +20,8 @@ test('only rows read from velonixcyclesupply.com; mode off by default', () => {
   assert.equal(ask({ ...nip(100), vendor_url: 'https://other.example/p.js' }), null);
 });
 test('the four review rows: vendor out of stock, my stock 0, open (CONTINUE) = close them, no approval', () => {
-  for (const r of [nip(100), nip(40), nip(80), jb]) { const d = ask(r); assert.equal(d.stockAction, 'deny'); assert.equal(d.covered, false); }
-  assert.equal(ask(jb).packSize, 38);
+  for (const r of [nip(100), nip(40), nip(80)]) { const d = ask(r); assert.equal(d.stockAction, 'deny'); assert.equal(d.covered, false); }
+  assert.equal(ask(jb), null, 'spoke sets are not pack-ruled; the old rule closes them at stock 0');
 });
 test('my stock covers the pack: Pink 40 with 40 stays open; Pink 100 needs 100, 99 closes', () => {
   assert.equal(ask(nip(40), { shopifyQty: 40 }), null);
@@ -43,4 +43,10 @@ test('vendor in stock, unread stock, no pack in the title, or the ignore tag: th
 });
 test('baseline mode gives the same answer, marked baseline (sync.js then writes nothing)', () => {
   assert.equal(ask(nip(40), { mode: 'baseline' }).mode, 'baseline'); assert.equal(ask(nip(40), { mode: 'baseline' }).stockAction, 'deny');
+});
+
+test('spoke sets: 2 sets on hand, vendor out, open = nothing to do (was a would-close because 2 < 38 spokes)', () => {
+  for (const n of [14, 18, 26, 38]) for (const q of [0, 1, 2, 5]) for (const policy of ['CONTINUE', 'DENY']) assert.equal(ask({ ...jb, title: `Sapim Race J-Bend Spokes (Silver / 260mm / ${n} Spokes)` }, { shopifyQty: q, policy }), null);
+  assert.equal(ask({ ...jb, title: 'Sapim Race J-Bend Spokes (Silver / 260mm / 18 Spokes)' }, { shopifyQty: 2, mode: 'baseline' }), null);
+  assert.equal(ask(nip(100), { shopifyQty: 2 }).stockAction, 'deny');   // nipple packs still follow the pack rule
 });
