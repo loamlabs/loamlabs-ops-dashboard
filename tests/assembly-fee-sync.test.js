@@ -16,10 +16,14 @@ test('ERASE, Industry Nine and the We Are One rim did not change', () => {
     for (const [k, v] of Object.entries(THEME_UNCHANGED_HUB)) assert.equal(ASSEMBLY.hub[k], v, k);
     assert.equal(ASSEMBLY.rim['we are one'], 40);
 });
-test('lookup is case-insensitive and a $70 hub beats a lower rim rate, a $50 Reserve rim and the $60 default', () => {
+test('lookup is case-insensitive; RESERVE EXCEPTION: Reserve + Project321 / e*thirteen keeps $50, every other rim goes to $70', () => {
     assert.equal(assemblyPerWheel('e*thirteen', 'DT Swiss').fee, 70);     // was the $60 default
-    assert.equal(assemblyPerWheel('Project321', 'Reserve').fee, 70);      // was the Reserve $50 rim rate
+    assert.equal(assemblyPerWheel('Project321', 'DT Swiss').fee, 70);
+    assert.equal(assemblyPerWheel('Project321', 'Reserve').fee, 50);      // exception: Reserve masters do not change
+    assert.equal(assemblyPerWheel('e*thirteen', 'RESERVE').fee, 50);
+    assert.equal(assemblyPerWheel('Project321', 'We Are One').fee, 70);
     assert.equal(assemblyPerWheel('PHIL WOOD', 'dt swiss').fee, 70);
+    assert.equal(assemblyPerWheel('Phil Wood', 'Reserve').fee, 70);       // Phil Wood and Wolf Tooth: $70 with every rim
     assert.equal(assemblyPerWheel('Wolf Tooth Components', 'Reserve').fee, 70);
     assert.equal(assemblyPerWheel('Industry Nine', 'Reserve').fee, 50);   // unchanged
     assert.equal(assemblyPerWheel('Onyx Racing', 'DT Swiss').fee, 80);    // unchanged
@@ -32,4 +36,8 @@ test('the variant price moves by exactly the discounted fee difference, two whee
     const o = variantPrice({ ...base, hubVendor: 'Project321', table: oldT });
     const n = variantPrice({ ...base, hubVendor: 'Project321', table: ASSEMBLY });
     assert.equal(Math.round((n.builderPrice - o.builderPrice) * 100) / 100, 18);   // 2 x (63.00 - 54.00)
+    for (const hub of ['Project321', 'e*thirteen']) {                              // Reserve masters: no change at all
+        const r = { ...base, hubVendor: hub, rimVendor: 'Reserve' };
+        assert.equal(variantPrice({ ...r, table: ASSEMBLY }).builderPrice, variantPrice({ ...r, table: oldT }).builderPrice);
+    }
 });

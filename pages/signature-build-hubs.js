@@ -129,7 +129,7 @@ export default function SignatureBuildHubs() {
                 ))}
               </tbody>
             </table>
-            <div style={{ marginTop: 6, color: '#71717a' }}>Assembly fee per wheel comes from the builder's own table ({plan.assemblySource}): the higher of the hub and rim rate, or the $60 default when neither has a rate. e*thirteen, Project321, Phil Wood and Wolf Tooth Components are $70 per wheel.</div>
+            <div style={{ marginTop: 6, color: '#71717a' }}>Assembly fee per wheel comes from the builder's own table ({plan.assemblySource}): the higher of the hub and rim rate, or the $60 default when neither has a rate. Phil Wood and Wolf Tooth Components are $70 per wheel; e*thirteen and Project321 are $70 too, except with a Reserve rim, which keeps the Reserve $50.</div>
           </div>
 
           <div style={box}>

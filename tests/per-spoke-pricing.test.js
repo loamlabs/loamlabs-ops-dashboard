@@ -163,8 +163,8 @@ test('exact total: the sum of the lines, each minus its own floored 10%; never t
 test('exact total: the Project321 hub-choice case (front 212.50, rear 432.50, Reserve 30|DH, Sapim Race Each 1.72 x 32): 1,973.66 -> the exact builder number', () => {
     const p = { frontRim: 649, rearRim: 649, frontHub: 212.5, rearHub: 432.5, spokes: 0, nipples: 19.99, hubVendor: 'Project321', rimVendor: 'Reserve', perSpoke: { price: 1.72, frontCount: 32, rearCount: 32 } };
     const r = variantPrice(p);
-    assert.equal(r.assembly.perWheel, 70);   // Project321 is in the hub table at $70 (Dec 29): it beats the Reserve rim rate
-    assert.equal(r.builderPrice, round2(2 * discountedUnit(649) + discountedUnit(212.5) + discountedUnit(432.5) + 2 * discountedUnit(19.99) + 2 * discountedUnit(70) + 2 * round2(32 * 1.55)));
+    assert.equal(r.assembly.perWheel, 50);   // Project321 has no hub rate: the Reserve rim rate
+    assert.equal(r.builderPrice, round2(2 * discountedUnit(649) + discountedUnit(212.5) + discountedUnit(432.5) + 2 * discountedUnit(19.99) + 2 * discountedUnit(50) + 2 * round2(32 * 1.55)));
 });
 
 test('exact total: a hook flange hub pays the half fee on its own line; different front and rear counts; the override still wins', () => {

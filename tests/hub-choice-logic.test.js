@@ -46,8 +46,8 @@ test('assembly fee per wheel follows the builder table: higher of hub and rim ra
     assert.equal(assemblyPerWheel('Industry Nine', 'Reserve').fee, 50);      // I9 $40 vs Reserve $50
     assert.equal(assemblyPerWheel('Hope', 'Reserve').fee, 70);
     assert.equal(assemblyPerWheel('Onyx Racing', 'Reserve').fee, 80);
-    assert.equal(assemblyPerWheel('e*thirteen', 'Reserve').fee, 70);         // e*thirteen is in the hub table at $70 (Dec 29): it beats the Reserve rim rate
-    assert.equal(assemblyPerWheel('Project321', 'Reserve').fee, 70);
+    assert.equal(assemblyPerWheel('e*thirteen', 'Reserve').fee, 50);         // Reserve exception (Dec 29): the hub's $70 is not used with a Reserve rim
+    assert.equal(assemblyPerWheel('Project321', 'Reserve').fee, 50);
     assert.equal(assemblyPerWheel('e*thirteen', 'DT Swiss').fee, 70);        // hub rate; DT Swiss is not in the rim table
     assert.equal(assemblyPerWheel('Unknown Maker', 'DT Swiss').fee, 60);     // neither has a rate: default
     assert.equal(assemblyPerWheel('Industry Nine', 'DT Swiss').fee, 40);     // DT Swiss is not in the rim table: hub rate
