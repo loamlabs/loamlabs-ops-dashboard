@@ -73,7 +73,7 @@ test('plan: price per variant is the builder total minus 10%, assembly from the 
     assert.equal(m('Industry Nine Hydra2', 'A').price, 2068.20);          // the builder total, every line minus its own floored 10%: 584.10 x 2 + 216 + 459 + 99 + 36 + 90
     assert.equal(m('Industry Nine Hydra2', 'A').assemblyPerWheel, 50);
     assert.equal(m('Hope Pro 5', 'A').assemblyPerWheel, 70);
-    assert.match(m('e*thirteen Sidekick GR', 'A').assemblyRule, /no rate in the builder/);
+    assert.equal(m('e*thirteen Sidekick GR', 'A').assemblyPerWheel, 70);   // e*thirteen is in the hub table at $70 (Dec 29)
     assert.ok(m('Hope Pro 5', 'B').price > m('Hope Pro 5', 'A').price);   // the 12x157 Hope rear costs $20.01 more
     assert.ok(m('Project321 G3', 'C').price > m('Project321 G3', 'B').price);
     assert.equal(m('Industry Nine Hydra2', 'A').overridden, false);

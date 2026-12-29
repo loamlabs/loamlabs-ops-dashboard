@@ -163,7 +163,7 @@ test('the copied assembly constants equal the theme file (hub rates, rim rates, 
 
 test('assembly rule as the theme states it: higher of hub and rim, else the one that exists, else the default', () => {
     assert.equal(assemblyPerWheel('Hope', 'Reserve').fee, 70); assert.equal(assemblyPerWheel('Industry Nine', 'Reserve').fee, 50);
-    assert.equal(assemblyPerWheel('Onyx Racing', 'DT Swiss').fee, 80); assert.equal(assemblyPerWheel('Project321', 'DT Swiss').fee, 60);
+    assert.equal(assemblyPerWheel('Onyx Racing', 'DT Swiss').fee, 80); assert.equal(assemblyPerWheel('Project321', 'DT Swiss').fee, 70); assert.equal(assemblyPerWheel('Unknown Maker', 'DT Swiss').fee, 60);
     assert.equal(assemblyPerWheel('HOPE', 'reserve').fee, 70);                                   // vendor names are matched case-insensitively, like the theme
 });
 
