@@ -14,7 +14,7 @@ import { createFailureTracker } from '../../lib/vendor-page-failures';
 import { guardAfterWatcher } from '../../lib/guard-trigger';
 import { runDailyCurrencyCheck, isScheduledFullRun } from '../../lib/currency-pricing-daily';
 import { buildApprovals } from '../../lib/approvals-server';
-import { packStockDecision, packStockMode } from '../../lib/pack-stock';
+import { packStockDecision, packStockMode, packStockModeLine } from '../../lib/pack-stock';
 import { approveAllButtonHtml } from '../../lib/approvals';
 import { compareAtForPriceWrite } from '../../lib/compare-at';
 import { isSelectiveSync } from '../../lib/auto-discovery';
@@ -1229,7 +1229,7 @@ const currentBtiFlag = variant.btiMonitor ? (variant.btiMonitor.value === 'true'
       await resend.emails.send({
         from: 'Watcher <system@loamlabsusa.com>', to: process.env.REPORT_EMAIL,
         subject: `${subjectStart(req.query?.vendor)}: ${totalAlerts} Updates${autoCreatedVariants.length > 0 ? ` (+${autoCreatedVariants.length} New Variants)` : ''}${oosSubject(oosGroups)}${linkSection.count > 0 ? ` + ${linkSection.count} broken link${linkSection.count === 1 ? '' : 's'}` : ''}`,
-        html: `<div style="font-family:sans-serif;">${linkSection.html}<h2>Shop Sync Report</h2><ul>${updatedHtml}${attentionHtml}</ul>${approveAllHtml}${autoCreatedHtml}${stockHtml}${ownershipHtml}${oosHtml}</div>`
+        html: `<div style="font-family:sans-serif;">${linkSection.html}<h2>Shop Sync Report</h2><p style="color:#52525b;font-size:13px;">${packStockModeLine(process.env)}</p><ul>${updatedHtml}${attentionHtml}</ul>${approveAllHtml}${autoCreatedHtml}${stockHtml}${ownershipHtml}${oosHtml}</div>`
       });
     }
 
