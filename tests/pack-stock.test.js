@@ -50,3 +50,14 @@ test('spoke sets: 2 sets on hand, vendor out, open = nothing to do (was a would-
   assert.equal(ask({ ...jb, title: 'Sapim Race J-Bend Spokes (Silver / 260mm / 18 Spokes)' }, { shopifyQty: 2, mode: 'baseline' }), null);
   assert.equal(ask(nip(100), { shopifyQty: 2 }).stockAction, 'deny');   // nipple packs still follow the pack rule
 });
+
+test('the email line shows the mode the code read, never the raw text, and says so when the value is not recognised', () => {
+  const { packStockModeLine } = require('../lib/pack-stock');
+  assert.equal(packStockModeLine({ VELONIX_PACK_RULE: 'on' }), 'Velonix pack rule: on');
+  assert.equal(packStockModeLine({ VELONIX_PACK_RULE: ' On ' }), 'Velonix pack rule: on');
+  assert.equal(packStockModeLine({ VELONIX_PACK_RULE: 'baseline' }), 'Velonix pack rule: baseline');
+  assert.match(packStockModeLine({}), /^Velonix pack rule: off \(the setting is empty or missing/);
+  const bad = packStockModeLine({ VELONIX_PACK_RULE: '"on"' });
+  assert.match(bad, /^Velonix pack rule: off \(.*does not recognise/);
+  assert.doesNotMatch(bad, /"on"/);   // the raw text is never echoed
+});
