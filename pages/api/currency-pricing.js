@@ -2,7 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import { Resend } from 'resend';
 import { createSupabaseStore } from '../../lib/currency-pricing-store';
 import { blockedWindow } from '../../lib/store-windows';
-import { addProduct, saveProduct, removeProduct, runCheck, approve, undo, getView } from '../../lib/currency-pricing-run';
+import { addProduct, saveProduct, removeProduct, runCheck, approve, undo, ignoreProduct, unignoreProduct, getView } from '../../lib/currency-pricing-run';
 import { makeGql } from '../../lib/build-guard-shopify';
 import { getShopifyToken } from '../../lib/build-guard-run';
 import { buildApprovals } from '../../lib/approvals-server';
@@ -40,7 +40,7 @@ export default async function handler(req, res) {
                 ? async (subject, html) => { await new Resend(process.env.RESEND_API_KEY).emails.send({ from: 'Watcher <system@loamlabsusa.com>', to: process.env.REPORT_EMAIL, subject, html }); }
                 : null;
             let approveLink = null;
-            if (mail && process.env.APPROVE_LINK_SECRET) { const b = buildApprovals({ env: process.env, req }); approveLink = async (items) => b.linkFor('currency', items, now); }
+            if (mail && process.env.APPROVE_LINK_SECRET) { const b = buildApprovals({ env: process.env, req }); approveLink = async (items, kind = 'currency') => b.linkFor(kind, items, now); }
             out = { ok: true, summary: await runCheck({ store, gql, fetchFn: fetch, now, sendEmail: mail, approveLink }) };
         }
         else if (action === 'approve') {
@@ -51,6 +51,8 @@ export default async function handler(req, res) {
                 else { const r = await buildApprovals({ env: process.env, req }).approvals.approveItems({ kind: 'currency', items: [{ id: productId, s: pr.key }], how: 'dashboard', now }); out = r.status === 'queued' ? { ok: true, queued: true, applyAt: r.applyAt, alreadyQueued: !!(r.queued[0] && r.queued[0].already) } : { ok: false, error: (r.skipped[0] && r.skipped[0].reason) || 'That did not work.' }; }
             } else out = await approve({ store, gql, productId, now, dryRun: body.dryRun === true });
         }
+        else if (action === 'ignore') out = await ignoreProduct({ store, productId, now });   // records the ignore in storage only; never calls Shopify, so no window blocks it
+        else if (action === 'unignore') out = await unignoreProduct({ store, productId, now });
         else if (action === 'undo') out = await undo({ store, gql, productId, now, dryRun: body.dryRun === true });
         else return res.status(400).json({ error: 'Unknown action.' });
         return res.status(out.ok ? 200 : (out.blocked ? 423 : 400)).json({ ...out, view: await getView({ store, now: new Date() }) });

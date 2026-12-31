@@ -111,6 +111,19 @@ export default function CurrencyPricing({ getAuth }) {
         </div>
       )}
 
+      {Object.keys(view.ignores || {}).length > 0 && (
+        <div className="mb-6 p-4 rounded-2xl border-2 border-zinc-300 bg-zinc-50">
+          <div className="text-[10px] font-black uppercase text-zinc-600 mb-1">Ignored (no proposals, no email, store price unchanged)</div>
+          <div className="text-[11px] text-zinc-500 mb-2">Ignore snoozes one product for 30 days; a raise that would leave the margin under the red-flag line still comes through. It is not the Paused switch: Paused stops a product for good until you switch it on again.</div>
+          {Object.entries(view.ignores).map(([pid, ig]) => (
+            <div key={pid} className="py-2 text-sm text-zinc-900 border-t border-zinc-200 flex flex-wrap items-center gap-3">
+              <div className="flex-grow"><b>{ig.title}</b><div className="text-xs text-zinc-500">{ig.count} variant{ig.count === 1 ? '' : 's'}, ignored {when(ig.at)}, proposes again after {ig.until}{ig.items && ig.items[0] ? `, ignored price ${money(ig.items[0].new)} (margin ${pct(ig.items[0].marginOld)} → ${pct(ig.items[0].marginNew)})` : ''}</div></div>
+              <button disabled={!!busy} onClick={() => act('unignore' + pid, { action: 'unignore', productId: pid }, 'Ignore removed. Press Check now to see its proposal again.')} className={`${btn} bg-white text-zinc-700 border-zinc-300`}>Undo ignore</button>
+            </div>
+          ))}
+        </div>
+      )}
+
       {products.length === 0 && <div className="text-zinc-400 text-sm font-bold">No products yet. Paste a product ID above.</div>}
 
       {products.map(([pid, p]) => {
@@ -143,6 +156,7 @@ export default function CurrencyPricing({ getAuth }) {
                 {groups.map((g, i) => <div key={i} className="text-sm text-zinc-900"><b>{g.n}</b> variant{g.n === 1 ? '' : 's'}: {money(g.old)} → <b>{money(g.new)}</b> <span className={g.direction === 'lower' ? 'text-blue-700 font-bold' : 'text-zinc-500'}>({g.direction === 'lower' ? 'LOWER' : 'raise'}; margin {pct(g.marginOld)} → {pct(g.marginNew)})</span></div>)}
                 <div className="mt-3 flex flex-wrap gap-2">
                   <button disabled={!!busy} onClick={() => { if (window.confirm(`Write the new price to ${pr.items.length} variant(s) of "${p.title}" in Shopify now?`)) act('approve' + pid, { action: 'approve', productId: pid }, (o) => o.queued ? `Queued: store writes are blocked right now, so this approval will apply at ${o.applyAt} after a fresh check${o.alreadyQueued ? ' (it was already queued)' : ''}. Cancel it from the Queued approvals box above.` : `Approved: ${o.written} price(s) written to Shopify and read back.${o.compareAtLeftAlone ? ` Compare-at left alone on ${o.compareAtLeftAlone}.` : ''}`); }} className={`${btn} bg-green-600 text-white border-green-600`}>Approve ({pr.items.length})</button>
+                  <button disabled={!!busy} onClick={() => { if (window.confirm(`Ignore this proposal for "${p.title}"? The store price stays as it is and no new proposal comes for 30 days (a raise that leaves the margin under the red-flag line still comes through). Nothing is written to Shopify.`)) act('ignore' + pid, { action: 'ignore', productId: pid }, (o) => `Ignored until ${o.until}. The store price was not changed. Undo it in the Ignored box below.`); }} className={`${btn} bg-zinc-700 text-white border-zinc-700`}>Ignore</button>
                   <button disabled={!!busy} onClick={() => act('dry' + pid, { action: 'approve', productId: pid, dryRun: true }, (o) => `Test only, nothing written: Approve would set ${o.count} variant(s), for example "${o.changes[0].title}" ${money(o.changes[0].old)} to ${money(o.changes[0].new)}.${o.wouldBeBlocked ? ` Right now it would refuse: store writes are blocked (${o.wouldBeBlocked}).` : ''}`)} className={`${btn} bg-white text-zinc-700 border-zinc-300`}>Test approve (writes nothing)</button>
                 </div>
               </div>
