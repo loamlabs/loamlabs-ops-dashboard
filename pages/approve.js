@@ -57,7 +57,8 @@ export default function ApprovePage() {
   );
   else if (done) {
     body = (<div>
-      {done.status === 'applied' && <><div className="font-black text-lg">Approved: {done.applied.length} applied{done.skipped.length ? `, ${done.skipped.length} changed, not applied` : ''}</div>{done.applied.length > 0 && list(done.applied)}</>}
+      {done.status === 'applied' && done.kind === 'currency-ignore' && <><div className="font-black text-lg">Ignored: {done.applied.length} product{done.applied.length === 1 ? '' : 's'}{done.skipped.length ? `, ${done.skipped.length} changed, not ignored` : ''}</div><div className="text-sm text-zinc-600 mt-1">The store prices were not changed. No new proposal for these for 30 days. Undo it on the Currency Pricing tab.</div>{done.applied.length > 0 && list(done.applied)}</>}
+      {done.status === 'applied' && done.kind !== 'currency-ignore' && <><div className="font-black text-lg">Approved: {done.applied.length} applied{done.skipped.length ? `, ${done.skipped.length} changed, not applied` : ''}</div>{done.applied.length > 0 && list(done.applied)}</>}
       {done.status === 'queued' && <><div className="font-black text-lg">Queued: {done.queued.length} approved, will apply at {done.applyAt}</div><div className="text-sm text-zinc-600 mt-1">A store-write window is on ({done.window}). Each item is checked again when it applies. You can cancel a queued item in the dashboard until then.</div>{list(done.queued)}</>}
       {done.status === 'used' && note('This link was already used.', true)}
       {(done.status === 'expired' || done.status === 'bad') && note(done.status === 'expired' ? 'This link has expired (links last 72 hours).' : 'This link is not valid.', true)}
@@ -69,15 +70,15 @@ export default function ApprovePage() {
   else if (data.status === 'bad') body = <div><div className="font-black text-lg">This link is not valid</div><div className="text-sm mt-2">{dashLink}</div></div>;
   else if (data.status === 'used') body = <div><div className="font-black text-lg">This link was already used</div><div className="text-sm mt-2">Nothing was done a second time. {dashLink}</div>{data.result && data.result.status && note('What happened: ' + data.result.status + (data.result.applied ? `, ${data.result.applied.length} applied` : '') + (data.result.queued ? `, ${data.result.queued.length} queued` : ''))}</div>;
   else {
-    const ok = data.items.filter((i) => i.ok), bad = data.items.filter((i) => !i.ok);
+    const ok = data.items.filter((i) => i.ok), bad = data.items.filter((i) => !i.ok), isIgnore = data.kind === 'currency-ignore';
     body = (<div>
-      <div className="font-black text-lg">Approve all ({data.items.length})</div>
-      <div className="text-xs text-zinc-500">Nothing is approved until you press the button below.</div>
+      <div className="font-black text-lg">{isIgnore ? 'Ignore all' : 'Approve all'} ({data.items.length})</div>
+      <div className="text-xs text-zinc-500">{isIgnore ? 'Nothing is ignored until you press the button below. The store prices stay as they are and these products get no new proposal for 30 days.' : 'Nothing is approved until you press the button below.'}</div>
       {data.blocked && note(`A store-write window is on (${data.blocked.label}). If you confirm, this is queued and applied at ${data.blocked.endsLabel}, after a fresh check of each item.`)}
-      {ok.length > 0 && <><div className="mt-4 font-bold text-sm">Will be approved ({ok.length})</div>{list(ok)}</>}
+      {ok.length > 0 && <><div className="mt-4 font-bold text-sm">{isIgnore ? 'Will be ignored' : 'Will be approved'} ({ok.length})</div>{list(ok)}</>}
       {bad.length > 0 && <><div className="mt-4 font-bold text-sm text-amber-800">Changed since the email, will be skipped ({bad.length})</div>{list(bad)}</>}
       {err && note(err, true)}
-      <button disabled={busy || ok.length === 0} onClick={confirm} className={`${btn} mt-5 bg-green-600 text-white border-green-600`}>Confirm approve all ({ok.length})</button>
+      <button disabled={busy || ok.length === 0} onClick={confirm} className={`${btn} mt-5 ${isIgnore ? 'bg-zinc-700 text-white border-zinc-700' : 'bg-green-600 text-white border-green-600'}`}>{isIgnore ? 'Confirm ignore all' : 'Confirm approve all'} ({ok.length})</button>
       <div className="mt-4 text-sm">{dashLink}</div></div>);
   }
   return <div className="min-h-screen bg-zinc-50 p-4"><div className={card}><h1 className="text-xs font-black uppercase tracking-widest text-zinc-400 mb-4">LoamLabs approvals</h1>{body}</div></div>;
