@@ -29,7 +29,7 @@ export default function AdminModule(props) {
                            </div>
                            <div className="space-y-2">
                               {metafieldRegistry.map(m => (
-                                <div key={m.key} className="flex items-center gap-2 group/row">
+                                <div key={m.target + ":" + m.key} className="flex items-center gap-2 group/row">
                                    <label className="flex-grow flex items-center justify-between p-4 bg-zinc-50 rounded-2xl hover:bg-zinc-100 transition-all cursor-pointer group">
                                       <div className="flex flex-col">
                                          <span className={m.categories.includes(cat) ? "text-[11px] font-black uppercase tracking-tight text-black" : "text-[11px] font-bold uppercase tracking-tight text-zinc-300 group-hover:text-zinc-400"}>{m.label}</span>
@@ -41,7 +41,7 @@ export default function AdminModule(props) {
                                         checked={m.categories.includes(cat)}
                                         onChange={() => {
                                           setMetafieldRegistry(prev => prev.map(field => {
-                                              if (field.key !== m.key) return field;
+                                              if (field.key !== m.key || field.target !== m.target) return field;
                                               const newCats = field.categories.includes(cat) 
                                                   ? field.categories.filter(c => c !== cat) 
                                                   : [...field.categories, cat];

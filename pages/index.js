@@ -5,6 +5,8 @@ import VendorWatcher from '../components/tabs/VendorWatcher';
 import { RefreshCcw, RefreshCw, Search, Package, ShieldCheck, ShieldAlert, Plus, X, Info, Image as ImageIcon, Loader2, LogOut, ChevronUp, ChevronDown, ChevronRight, Trash2, AlertCircle, AlertTriangle, Zap, ZapOff, DollarSign, Tag, History, Activity, Beaker, Edit3, Edit, Settings, ExternalLink, BarChart, Database, CheckCircle, Layers, Clock, Copy, Volume2 } from 'lucide-react';
 import { findLegacyKeys } from '../lib/components-keys';
 import { resolveTab } from '../lib/shop-health';
+import { buildRegistry, addDefinedField, GROUP_ORDER, GROUP_LABELS } from '../lib/metafield-panel';
+import { DUPLICATE_SKIP_NOTES, STATUS_NOTE } from '../lib/duplicate-copy';
 import { fieldId as metaFieldId, buildRequests as buildMetaRequests } from '../lib/meta-edit';
 import { hydrateRows, rowIdOf } from '../lib/component-rows';
 import { proposeLinksForProduct } from '../lib/link-variants';
@@ -102,12 +104,14 @@ export default function OpsDashboard() {
   const [bulkEditUrl, setBulkEditUrl] = useState('');
   const [showDupModal, setShowDupModal] = useState(false);
   const [dupSourceProduct, setDupSourceProduct] = useState(null);
+  const [dupNotice, setDupNotice] = useState(null);   // amber notice that stays until dismissed: a copy that did not fully copy
   const [duplicating, setDuplicating] = useState(false);   // only the Duplicate buttons use this; the page-wide loading flag no longer turns them to Processing
   const [dupOptions, setDupOptions] = useState({ 
     newTitle: '', 
     includeMedia: true, 
     includeInventory: true, 
-    status: 'ACTIVE' 
+    status: 'ACTIVE', 
+    copyAddons: false 
   });
   const [labCategory, setLabCategory] = useState('all');
   const [labSearch, setLabSearch] = useState('');
@@ -715,22 +719,7 @@ return { isValid: missing.length === 0, missingFields: missing };
            if (d.success) {
                if (d.optionsDict) setMetafieldOptionsMap(d.optionsDict);
                if (d.definitions) {
-                   setMetafieldRegistry(prev => {
-                       const existingEntries = new Set(prev.map(m => m.key + '-' + m.target));
-                       const newDefs = d.definitions
-                           .filter(def => def.ownerType === 'PRODUCTVARIANT' && def.namespace === 'custom' && !existingEntries.has(def.key + '-variant'))
-                           .map(def => ({
-                               key: def.key,
-                               label: `Variant Metafield: ${def.namespace}.${def.key} [${def.type?.name || 'single_line_text_field'}]`,
-                               categories: [],
-                               target: 'variant',
-                               type: def.type?.name || 'single_line_text_field'
-                           }));
-                       if (newDefs.length > 0) {
-                           return [...prev, ...newDefs];
-                       }
-                       return prev;
-                   });
+                   setMetafieldRegistry(prev => buildRegistry(d.definitions, prev));   // the panel's field list IS the live definitions
                }
            }
         }).catch(e => console.error("Meta def sync err", e));
@@ -2037,7 +2026,7 @@ return { isValid: missing.length === 0, missingFields: missing };
 
   const openDupModal = (product) => {
     setDupSourceProduct(product);
-    setDupOptions({ newTitle: `${product.title.split('(')[0].trim()} (CLONE)`, includeMedia: true, includeInventory: true, status: 'ACTIVE' });
+    setDupOptions({ newTitle: `${product.title.split('(')[0].trim()} (CLONE)`, includeMedia: true, includeInventory: true, status: 'ACTIVE', copyAddons: false });
     setShowDupModal(true);
   };
 
@@ -2047,7 +2036,8 @@ return { isValid: missing.length === 0, missingFields: missing };
     try {
       const res = await fetch('/api/duplicate-product', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-dashboard-auth': password }, body: JSON.stringify({ productId: `gid://shopify/Product/${dupSourceProduct.shopify_product_id}`, options: dupOptions }) });
       const data = await res.json();
-      if (res.ok) { showNotification("âœ… " + data.message); setShowDupModal(false); fetchRules(); }
+      if (res.ok && data.warn) { setDupNotice(data.message); setShowDupModal(false); fetchRules(); }
+      else if (res.ok) { showNotification("âœ… " + data.message); setShowDupModal(false); fetchRules(); }
       else { showNotification("âŒ Error: " + data.error, 'error'); }
     } catch (e) { console.error(e); showNotification("âŒ Critical Error during duplication.", 'error'); }
     setDuplicating(false);
@@ -2339,7 +2329,11 @@ return { isValid: missing.length === 0, missingFields: missing };
 
   const saveBulkMetafields = async () => {
     const firstVariantRow = allUniqueRules.find(r => selectedLabVariants.includes(String(r.shopify_variant_id)));
-    const { requests, empty } = buildMetaRequests({ fields: metaEditFields, registry: metafieldRegistry, selectedProducts: selectedLabProducts, selectedVariants: selectedLabVariants, firstVariantProductId: firstVariantRow ? firstVariantRow.shopify_product_id : null });
+    const { requests, errors: valueErrors, empty } = buildMetaRequests({ fields: metaEditFields, registry: metafieldRegistry, selectedProducts: selectedLabProducts, selectedVariants: selectedLabVariants, firstVariantProductId: firstVariantRow ? firstVariantRow.shopify_product_id : null });
+    if (valueErrors && valueErrors.length) {
+      alert("Nothing was saved. Fix these first:\n" + valueErrors.join("\n"));
+      return;
+    }
     if (empty) {
       alert("No valid fields found to sync! Did you define the metafield properly?");
       return;
@@ -2548,22 +2542,11 @@ return { isValid: missing.length === 0, missingFields: missing };
   };
 
   const addNewMetafield = (initialCategory) => {
-    const label = prompt(`Enter Label for new Metafield (e.g. 'Rim Width'):`);
-    if (!label) return;
-    const key = prompt(`Enter technical key (e.g. 'rim_width'):`, label.toLowerCase().replace(/\s+/g, '_'));
-    if (!key) return;
-    const target = confirm(`Is this a Variant metafield? (Cancel for Product metafield)`) ? 'variant' : 'product';
-    
-    setMetafieldRegistry(prev => [
-      ...prev,
-      { 
-        key: key.replace('custom.',''), 
-        label, 
-        categories: [initialCategory], 
-        target, 
-        type: 'single_line_text_field' 
-      }
-    ]);
+    const name = prompt('Name of the metafield to add (it must already be defined in Shopify, for example rim_width):');
+    if (!name) return;
+    const r = addDefinedField(metafieldRegistry, name, initialCategory);
+    if (!r.ok) { alert(r.message); return; }
+    setMetafieldRegistry(r.registry);
   };
 
   const removeMetafield = (key) => {
@@ -2802,6 +2785,9 @@ return { isValid: missing.length === 0, missingFields: missing };
                          if (ts.includes('nipple') || ts.includes('component:nipple')) activeCategories.push('NIPPLE');
                          if (ts.includes('valvestem') || ts.includes('component:valvestem')) activeCategories.push('VALVESTEM');
                          if (ts.includes('accessory') || ts.includes('component:accessory')) activeCategories.push('ACCESSORY');
+                         if (ts.includes('freehub') || ts.includes('component:freehub')) activeCategories.push('FREEHUB');
+                         if (ts.includes('addon')) activeCategories.push('ADDON');
+                         if (ts.includes('handbuilt')) activeCategories.push('PRESET');
 
                          // Fallback to active lab tab or component tab if tags are missing
                          if (activeCategories.length === 0) {
@@ -2813,11 +2799,14 @@ return { isValid: missing.length === 0, missingFields: missing };
                                else if (currentTab.includes('nipple')) activeCategories.push('NIPPLE');
                                else if (currentTab.includes('valvestem')) activeCategories.push('VALVESTEM');
                                else if (currentTab.includes('accessor')) activeCategories.push('ACCESSORY');
+                               else if (currentTab.includes('freehub')) activeCategories.push('FREEHUB');
+                               else if (currentTab.includes('addon')) activeCategories.push('ADDON');
+                               else if (currentTab.includes('handbuilt')) activeCategories.push('PRESET');
                             }
                          }
 
-                      return ['RIM', 'HUB', 'SPOKE', 'NIPPLE', 'VALVESTEM', 'ACCESSORY']
-                        .filter(cat => activeCategories.length === 0 || activeCategories.includes(cat))
+                      return GROUP_ORDER
+                        .filter(cat => cat === 'GENERAL' || activeCategories.length === 0 || activeCategories.includes(cat))
                         .map(cat => {
                            const productFields = metafieldRegistry.filter(m => m.categories.includes(cat) && m.target === 'product');
                            const variantFields = metafieldRegistry.filter(m => m.categories.includes(cat) && m.target === 'variant');
@@ -2848,7 +2837,9 @@ return { isValid: missing.length === 0, missingFields: missing };
                                           </button>
                                        </div>
                                     )}
-                                    {isBool ? (
+                                    {m.type === 'file_reference' ? (
+                                       <div className="w-full bg-zinc-50 border-2 border-dashed border-zinc-200 rounded-xl px-4 py-3 text-xs font-bold text-zinc-400" data-testid="file-note">Set in Shopify admin (file fields cannot be set here).</div>
+                                    ) : isBool ? (
                                        <select
                                          value={metaEditFields[fid] !== undefined && metaEditFields[fid] !== '_CONFLICT_' ? String(metaEditFields[fid]) : ''}
                                          onChange={e => setMetaEditFields({...metaEditFields, [fid]: e.target.value === '' ? undefined : e.target.value === 'true'})}
@@ -2917,8 +2908,8 @@ return { isValid: missing.length === 0, missingFields: missing };
                                        />
                                     ) : (
                                        <input 
-                                         type="text" 
-                                         placeholder="Leave blank to keep existing..."
+                                         type={/^number_|^rating$/.test(m.type || '') ? 'number' : 'text'} step="any"
+                                         placeholder={(m.type || '').startsWith('list.') ? 'Comma list, for example a, b, c (leave blank to keep existing)' : 'Leave blank to keep existing...'}
                                          className="w-full bg-zinc-50 border-2 border-zinc-100 rounded-xl px-4 py-3 outline-none focus:border-black transition-all font-bold text-sm placeholder:text-zinc-300 placeholder:italic"
                                          value={(metaEditFields[fid] !== '_CONFLICT_' ? metaEditFields[fid] : '') || ''}
                                          onChange={(e) => setMetaEditFields({...metaEditFields, [fid]: e.target.value})}
@@ -2931,7 +2922,7 @@ return { isValid: missing.length === 0, missingFields: missing };
 
                            return (
                              <div key={cat} className="space-y-6">
-                                <div className="text-[10px] font-black uppercase text-zinc-400 tracking-[0.2em] mb-4 italic px-2">{cat.replace('VALVESTEM','VALVE STEM')}</div>
+                                <div className="text-[10px] font-black uppercase text-zinc-400 tracking-[0.2em] mb-4 italic px-2">{GROUP_LABELS[cat] || cat}</div>
                                 
                                 {metaEditTab === 'product' && productFields.length > 0 && (
                                    <div className="space-y-4">
@@ -2991,6 +2982,7 @@ return { isValid: missing.length === 0, missingFields: missing };
                         <option value="DRAFT">DRAFT</option>
                         <option value="ARCHIVED">ARCHIVED</option>
                       </select>
+                      <p className="text-[9px] text-amber-700 font-bold mt-2" data-testid="status-note">{STATUS_NOTE}</p>
                     </div>
                     <div className="flex flex-col justify-center gap-3 pt-4">
                        <label className="flex items-center gap-3 cursor-pointer group">
@@ -3014,14 +3006,22 @@ return { isValid: missing.length === 0, missingFields: missing };
                     </div>
                  </div>
 
+                 <div className="bg-zinc-50 rounded-xl p-4 border border-zinc-100">
+                    <label className="flex items-center gap-3 cursor-pointer group">
+                       <input type="checkbox" data-testid="copy-addons" className="w-5 h-5 rounded-lg border-2 border-zinc-200 text-black focus:ring-black" checked={!!dupOptions.copyAddons} onChange={(e) => setDupOptions({...dupOptions, copyAddons: e.target.checked})} />
+                       <span className="text-[10px] font-black uppercase text-zinc-500 group-hover:text-black transition-colors">Also copy the add-on links</span>
+                    </label>
+                    {DUPLICATE_SKIP_NOTES.map((t) => <p key={t} className="text-[9px] text-zinc-400 font-bold mt-2">{t}</p>)}
+                 </div>
+
                  <div className="pt-4">
                     <button 
                       onClick={() => executeDuplication()}
-                      disabled={loading || !dupOptions.newTitle}
+                      disabled={duplicating || !dupOptions.newTitle}
                       className="w-full bg-black text-white p-5 rounded-2xl font-black uppercase italic tracking-tight hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center justify-center gap-3 disabled:opacity-50 disabled:scale-100"
                     >
-                      {loading ? <Loader2 className="animate-spin" size={20}/> : <Plus size={20}/>}
-                      {loading ? 'Cloning Engine Running...' : 'Execute Duplication'}
+                      {duplicating ? <Loader2 className="animate-spin" size={20}/> : <Plus size={20}/>}
+                      {duplicating ? 'Cloning Engine Running...' : 'Execute Duplication'}
                     </button>
                     <p className="text-[9px] text-zinc-400 text-center mt-4 uppercase font-bold tracking-widest">Variant Metafields will be migrated automatically</p>
                  </div>
@@ -3263,6 +3263,13 @@ return { isValid: missing.length === 0, missingFields: missing };
         )}
 
         {/* --- NOTIFICATION TOAST --- */}
+        {dupNotice && (
+           <div className="fixed top-6 right-6 z-[210] max-w-md p-4 rounded-2xl shadow-2xl border bg-amber-50 border-amber-300 text-amber-900 flex items-start gap-3" data-testid="dup-notice">
+              <ShieldAlert size={18} className="text-amber-600 shrink-0 mt-0.5" />
+              <div className="text-xs font-bold leading-relaxed">{dupNotice}</div>
+              <button onClick={() => setDupNotice(null)} className="text-amber-700 hover:text-black"><X size={16} /></button>
+           </div>
+        )}
         {notification && (
            <div className={`fixed top-6 right-6 z-[200] p-4 rounded-2xl shadow-2xl border animate-in slide-in-from-top-4 duration-300 flex items-center gap-3 ${notification.type === 'error' ? 'bg-red-50 border-red-100 text-red-900' : 'bg-black text-white border-zinc-800'}`}>
               {notification.type === 'error' ? <ShieldAlert size={18} className="text-red-500" /> : <CheckCircle size={18} className="text-green-400" />}

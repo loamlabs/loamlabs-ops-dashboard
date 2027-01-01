@@ -30,7 +30,7 @@ test('the new-component field list no longer offers a product-level weight (noth
   const s = read('pages/index.js'); assert.ok(!s.includes("key: 'product_weight_g'")); assert.ok(s.includes("key: 'weight_g', label: 'Variant Metafield: custom.weight_g [number_decimal]'"));
 });
 test('product duplication never copies the product-level weight_g (variant weights are still copied)', () => {
-  const s = read('pages/api/duplicate-product.js'); assert.match(s, /!\(node\.namespace === 'custom' && node\.key === 'weight_g'\)/); assert.match(s, /sourceVariant\.metafields\.edges\.forEach/);
+  const s = read('lib/duplicate-copy.js'); assert.match(s, /level === 'product' && isCustom\(m\) && m\.key === 'weight_g'/); assert.match(s, /for \(const sv of srcVariants\)/);
 });
 test('the edit drawer: product-level weight is read-only, never mandatory; the variant weight is mandatory until it has a value; bulk edit never edits the product column', () => {
   const s = read('components/tabs/ComponentLibrary.js');
