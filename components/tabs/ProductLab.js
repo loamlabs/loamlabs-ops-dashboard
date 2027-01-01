@@ -2,8 +2,10 @@ import React from 'react';
 import { RefreshCcw, ChevronRight, Edit3, Search, Plus, Settings, X, ShieldAlert, ChevronDown, Info, ExternalLink, Loader2, AlertCircle } from 'lucide-react';
 
 const { filterLabRules, vendorsForCategory } = require('../../lib/product-lab-filter');
+const { CREATE_NEW_MESSAGE } = require('../../lib/duplicate-copy');
 
 export default function ProductLab(props) {
+  const [createNote, setCreateNote] = React.useState(false);
   const { duplicating, dupSourceProduct, getProductGroupedDiscrepancies, COMPONENT_SUGGESTIONS, toggleLabProduct, openDupModal, getVariantGroupKey, expandedProducts, setExpandedProducts, syncCatalogFull, loading, setActiveTab, selectedVendors, setSelectedVendors, visibleVendorNames, vendorLogos, toggleVendor, setVisibleCount, labSearch, setLabSearch, labCategory, setLabCategory, labDiscrepancyOnly, setLabDiscrepancyOnly, selectedLabProducts, setSelectedLabProducts, globalLabGroupMode, setGlobalLabGroupMode, setLabProductGroupModes, allUniqueRules, expandedGroups, setExpandedGroups, selectedLabVariants, setSelectedLabVariants, getDiscrepancies, metafieldRegistry, metafieldOptionsMap, toggleLabVariant, setLoading, fetchRules, syncFieldToFamily, setEditingRule, labProductGroupModes } = props;
   // vendor buttons: after a component type is chosen, only vendors that have a product of that type (ticked vendors stay)
   // only the product being duplicated shows Processing; the page-wide loading flag no longer touches these buttons
@@ -22,7 +24,7 @@ export default function ProductLab(props) {
                   <button onClick={syncCatalogFull} disabled={loading} title="Updates Entire Catalog: Tags, Technical Specs, and Metafield Definitions from Shopify." className={`bg-black text-white p-3 px-6 rounded-xl font-black uppercase italic text-[10px] flex items-center gap-2 hover:bg-zinc-800 transition-all shadow-xl ${loading ? 'opacity-50' : ''}`}>
                     {loading ? <Loader2 className="animate-spin" size={14}/> : <RefreshCcw size={14}/>} Sync Catalog
                   </button>
-                  <button className="bg-zinc-100 text-zinc-600 p-3 px-6 rounded-xl font-black uppercase italic text-[10px] hover:bg-black hover:text-white transition-all shadow-sm flex items-center gap-2">
+                  <button onClick={() => setCreateNote(v => !v)} data-testid="create-new-product" className="bg-zinc-100 text-zinc-600 p-3 px-6 rounded-xl font-black uppercase italic text-[10px] hover:bg-black hover:text-white transition-all shadow-sm flex items-center gap-2">
                     <Plus size={14} /> Create New Product
                   </button>
                   <button onClick={() => setActiveTab('admin')} className="bg-zinc-100 text-zinc-400 p-3 px-4 rounded-xl hover:text-black transition-all border border-transparent hover:border-zinc-200">
@@ -31,6 +33,13 @@ export default function ProductLab(props) {
                 </div>
               </div>
              
+             {createNote && (
+               <div className="mb-8 p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-sm font-bold flex items-center justify-between" data-testid="create-note">
+                 <span>{CREATE_NEW_MESSAGE}</span>
+                 <button onClick={() => setCreateNote(false)} className="text-amber-700 hover:text-black"><X size={14} /></button>
+               </div>
+             )}
+
              <div className="mb-10">
                <div className="flex items-center justify-between mb-4">
                  <label className="text-[10px] font-black uppercase text-zinc-400 tracking-[0.2em] italic">Filter by Vendor</label>

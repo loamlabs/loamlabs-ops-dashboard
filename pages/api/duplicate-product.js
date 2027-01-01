@@ -1,6 +1,7 @@
 import { SHOPIFY_API_VERSION } from '../../lib/shopify-api-version';
 // No Supabase needed here, only Shopify GraphQL
 import { clearCopyIdentifiers, SKU_NOTE } from '../../lib/clone-clear-sku';
+import { copyMetafields, describeResult } from '../../lib/duplicate-copy';
 
 const SHOPIFY_DOMAIN = `${process.env.SHOPIFY_SHOP_NAME}.myshopify.com`;
 
@@ -36,7 +37,7 @@ export default async function handler(req, res) {
   const { productId, options } = req.body; 
   if (!productId) return res.status(400).json({ error: 'Missing productId' });
 
-  const { newTitle, status, includeMedia } = options || {};
+  const { newTitle, status, includeMedia, copyAddons } = options || {};
 
   try {
     const SHOPIFY_TOKEN = await getShopifyToken();
@@ -70,79 +71,14 @@ export default async function handler(req, res) {
     const newProduct = dupData.newProduct;
     if (!newProduct) return res.status(500).json({ error: 'Shopify duplication succeeded but new product was not returned' });
 
-    // 2. Fetch Metafields from Source Product & Variants
-    const sourceDataQuery = `
-      query getProductMeta($id: ID!) {
-        product(id: $id) {
-          metafields(first: 50) { edges { node { namespace key value type } } }
-          variants(first: 250) {
-            edges {
-              node {
-                title
-                sku
-                metafields(first: 50) { edges { node { namespace key value type } } }
-              }
-            }
-          }
-        }
-      }
-    `;
-
-    const sourceRes = await shopifyQuery(sourceDataQuery, { id: productId }, SHOPIFY_TOKEN);
-    const sourceProduct = sourceRes.data?.product;
-    if (!sourceProduct) return res.status(404).json({ error: 'Source product not found for metafield copy' });
-
-    // 3. Apply Metafields to New Product
-    const metafieldsToSet = [];
-
-    // Product Level
-    sourceProduct.metafields.edges.forEach(({ node }) => {
-      // Skip internal shopify ones if any. The product-level weight_g is retired (weights live on the variants): never copy it to the new product.
-      if (node.namespace !== 'shopify' && !(node.namespace === 'custom' && node.key === 'weight_g')) {
-        metafieldsToSet.push({
-          ownerId: newProduct.id,
-          namespace: node.namespace,
-          key: node.key,
-          value: node.value,
-          type: node.type
-        });
-      }
-    });
-
-    // Variant Level
-    // We match variants by TITLE. This is the safest way since titles should match exactly on duplication.
-    sourceProduct.variants.edges.forEach(({ node: sourceVariant }) => {
-      const targetVariant = newProduct.variants.edges.find(e => e.node.title === sourceVariant.title)?.node;
-      if (targetVariant) {
-        sourceVariant.metafields.edges.forEach(({ node: meta }) => {
-          if (meta.namespace !== 'shopify') {
-            metafieldsToSet.push({
-              ownerId: targetVariant.id,
-              namespace: meta.namespace,
-              key: meta.key,
-              value: meta.value,
-              type: meta.type
-            });
-          }
-        });
-      }
-    });
-
-    // 4. Batch Set Metafields
-    if (metafieldsToSet.length > 0) {
-      const setMetaMutation = `
-        mutation metafieldsSet($metafields: [MetafieldsSetInput!]!) {
-          metafieldsSet(metafields: $metafields) {
-            metafields { id key }
-            userErrors { field message }
-          }
-        }
-      `;
-      // Chunking if too many
-      const chunkSize = 25;
-      for (let i = 0; i < metafieldsToSet.length; i += chunkSize) {
-        await shopifyQuery(setMetaMutation, { metafields: metafieldsToSet.slice(i, i + chunkSize) }, SHOPIFY_TOKEN);
-      }
+    // 2-4. Copy the metafields: ALL of them (paged), minus the ones a copy must never get (BTI part number and sync, stock-guard fields, and the add-on links unless ticked).
+    // Every metafieldsSet batch is checked; failures are reported by name, never hidden.
+    let copyReport, copyError = '';
+    try {
+      copyReport = await copyMetafields({ gql: (q, v) => shopifyQuery(q, v, SHOPIFY_TOKEN), sourceId: productId, newProduct, copyAddons: copyAddons === true });
+    } catch (e) {
+      copyError = String((e && e.message) || e);
+      copyReport = { attempted: 0, copied: 0, failed: [], skipped: [], cleaned: 0, cleanFailed: [] };   // the SKU step below still runs: a copy must never share SKUs
     }
 
     // 5. The copy must not share SKUs or barcodes with the original
@@ -151,12 +87,15 @@ export default async function handler(req, res) {
       ? ` WARNING: could not clear SKU/barcode on ${skuClear.failed.length} variant(s): ${skuClear.failed.slice(0, 5).map((f) => f.title || f.id || '?').join(', ')}. Clear them by hand before going live.`
       : '';
 
+    const described = describeResult(copyReport, { skuWarning, skuNote: SKU_NOTE, copyError });
     return res.status(200).json({ 
       success: true, 
       newProductId: newProduct.id,
       newHandle: newProduct.handle,
       skuClear,
-      message: `Product duplicated and ${metafieldsToSet.length} metafields migrated. ${SKU_NOTE}${skuWarning}` 
+      warn: described.warn,
+      copyReport: { copied: copyReport.copied, failed: copyReport.failed, skipped: copyReport.skipped, cleaned: copyReport.cleaned, cleanFailed: copyReport.cleanFailed },
+      message: described.text
     });
 
   } catch (error) {
