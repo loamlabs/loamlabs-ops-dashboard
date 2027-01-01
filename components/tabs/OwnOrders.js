@@ -46,13 +46,14 @@ export default function OwnOrders({ getAuth }) {
       {error && <div className="p-3 rounded-xl bg-red-600 text-white text-sm mb-3">{error}</div>}
       <div className="text-xs text-zinc-500 mb-3" data-testid="help">Shows open orders where the customer sends their own hub or rim.</div>
       {msg && <div className={'p-3 rounded-xl text-sm mb-3 ' + (msg.bad ? 'bg-red-600 text-white' : 'bg-emerald-50 text-emerald-800')}>{msg.text}</div>}
+      {view && O.summaryLine(view.summary) && <div className="text-xs text-zinc-400 mb-3" data-testid="summary">{O.summaryLine(view.summary)}</div>}
       {view && view.rows.length === 0 && <div className="p-4 rounded-2xl bg-zinc-100 text-sm">No open orders are waiting for a customer's own part.</div>}
       {view && view.rows.length > 0 && (
         <table className="w-full text-sm bg-white rounded-2xl overflow-hidden border border-zinc-200">
           <thead><tr className="text-left text-[10px] uppercase text-zinc-500"><th className="p-3">Order</th><th className="p-3">Customer</th><th className="p-3">Awaited part</th><th className="p-3">Date</th><th className="p-3">Status</th><th className="p-3">Saved build</th></tr></thead>
           <tbody>{view.rows.map((r) => (
             <tr key={r.id} className={'border-t border-zinc-100 cursor-pointer ' + (open === r.id ? 'bg-zinc-50' : '')} onClick={() => { setOpen(r.id); setMsg(null); }}>
-              <td className="p-3 font-black">{r.name}</td><td className="p-3">{r.customerLabel || r.customerName || '(name not available)'}</td><td className="p-3">{r.awaited}</td><td className="p-3">{String(r.createdAt || '').slice(0, 10)}</td>
+              <td className="p-3 font-black">{r.name}{O.paymentTag(r) && <span className="ml-2 px-2 py-0.5 rounded-full bg-violet-100 text-violet-800 text-[9px] font-black uppercase" data-testid="auth-tag">{O.paymentTag(r)}</span>}</td><td className="p-3">{r.customerLabel || r.customerName || '(name not available)'}</td><td className="p-3">{r.awaited}</td><td className="p-3">{String(r.createdAt || '').slice(0, 10)}</td>
               <td className="p-3"><span className={'px-2 py-1 rounded-full text-[10px] font-black uppercase ' + (CHIP[r.status] || '')}>{r.status}</span></td>
               <td className="p-3" onClick={(e) => e.stopPropagation()}>
                 <select className="border border-zinc-300 rounded-lg p-1 text-xs max-w-[220px]" value={picked[r.id] || ''} onChange={(e) => setPicked({ ...picked, [r.id]: e.target.value })}>
