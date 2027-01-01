@@ -34,9 +34,9 @@ test('the stale dashboard copy of the daily job and its only helper are gone, an
   assert.ok(!fs.existsSync(path.join(root, 'lib/weight-rule.js')));
   for (const f of SOURCE) assert.ok(!/run-daily-tasks/.test(fs.readFileSync(f, 'utf8')), f);
 });
-test('Insights no longer has the Run Daily Audit button; it says the job runs by itself', () => {
-  const s = fs.readFileSync(path.join(root, 'components/tabs/Insights.js'), 'utf8');
-  assert.ok(!/runManualAuditReport|Run Daily Audit/.test(s)); assert.ok(s.includes('daily-audit-note'));
+test('the Run Daily Audit button is gone; Shop Health says the job runs by itself', () => {
+  const s = fs.readFileSync(path.join(root, 'components/tabs/ShopHealth.js'), 'utf8');
+  assert.ok(!/runManualAuditReport|Run Daily Audit/.test(s)); assert.ok(s.includes('run by themselves at 9:00 am EST'));
   assert.ok(!/runManualAuditReport/.test(fs.readFileSync(path.join(root, 'pages/index.js'), 'utf8')));
 });
 test('Build Guard inventorySetQuantities: ignoreCompareQuantity is gone (2026-10 has no such field) and each quantity opts out with changeFromQuantity null', () => {

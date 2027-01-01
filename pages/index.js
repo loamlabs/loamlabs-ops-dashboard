@@ -4,6 +4,7 @@ import dynamic from 'next/dynamic';
 import VendorWatcher from '../components/tabs/VendorWatcher';
 import { RefreshCcw, RefreshCw, Search, Package, ShieldCheck, ShieldAlert, Plus, X, Info, Image as ImageIcon, Loader2, LogOut, ChevronUp, ChevronDown, ChevronRight, Trash2, AlertCircle, AlertTriangle, Zap, ZapOff, DollarSign, Tag, History, Activity, Beaker, Edit3, Edit, Settings, ExternalLink, BarChart, Database, CheckCircle, Layers, Clock, Copy, Volume2 } from 'lucide-react';
 import { findLegacyKeys } from '../lib/components-keys';
+import { resolveTab } from '../lib/shop-health';
 import { fieldId as metaFieldId, buildRequests as buildMetaRequests } from '../lib/meta-edit';
 import { hydrateRows, rowIdOf } from '../lib/component-rows';
 import { proposeLinksForProduct } from '../lib/link-variants';
@@ -18,7 +19,6 @@ const ProductLab = dynamic(() => import('../components/tabs/ProductLab'), { ssr:
 const ComponentLibrary = dynamic(() => import('../components/tabs/ComponentLibrary'), { ssr: false, loading: TabLoading });
 const ComponentLibraryGrid = dynamic(() => import('../components/ComponentLibraryGrid'), { ssr: false, loading: TabLoading });
 const ReviewChangesModal = dynamic(() => import('../components/ReviewChangesModal'), { ssr: false });
-const Insights = dynamic(() => import('../components/tabs/Insights'), { ssr: false, loading: TabLoading });
 const AdminModule = dynamic(() => import('../components/tabs/AdminModule'), { ssr: false, loading: TabLoading });
 const ShopHealth = dynamic(() => import('../components/tabs/ShopHealth'), { ssr: false, loading: TabLoading });
 const OrderSheet = dynamic(() => import('../components/tabs/OrderSheet'), { ssr: false, loading: TabLoading });
@@ -30,7 +30,7 @@ const HubSound = dynamic(() => import('../components/tabs/HubSound'), { ssr: fal
 // "background code": the same files again, requested once after the dashboard opened. import() only downloads the code; nothing is mounted, so no tab runs and no data is read.
 const BACKGROUND_CODE = [
   () => import('../components/tabs/ComponentLibrary'), () => import('../components/ComponentLibraryGrid'), () => import('../components/ReviewChangesModal'),
-  () => import('../components/tabs/ProductLab'), () => import('../components/tabs/BtiSync'), () => import('../components/tabs/Insights'),
+  () => import('../components/tabs/ProductLab'), () => import('../components/tabs/BtiSync'),
   () => import('../components/tabs/ShopHealth'), () => import('../components/tabs/OrderSheet'), () => import('../components/tabs/CurrencyPricing'),
   () => import('../components/tabs/AdminModule'), () => import('../components/tabs/Social'),
 ];
@@ -58,19 +58,6 @@ const MANDATORY_FIELDS = {
   nipples: ['Title', 'Vendor', 'Option1 Name', 'Option1 Value', 'Variant Metafield: custom.weight_g [number_decimal]']
 };
 
-
-function HealthCard({ title, count, subtitle, icon }) {
-    return (
-        <div className="bg-white p-8 rounded-[2rem] border border-zinc-200 shadow-sm">
-            <div className="flex justify-between items-start mb-4">
-                <div className="p-3 bg-zinc-50 rounded-2xl border border-zinc-100">{icon}</div>
-                <div className="text-3xl font-black italic">{count}</div>
-            </div>
-            <div className="font-black uppercase text-xs mb-1">{title}</div>
-            <div className="text-[10px] text-zinc-400 font-bold uppercase tracking-tighter">{subtitle}</div>
-        </div>
-    );
-}
 
 function SidebarLink({ icon, label, active, onClick, badge, badgeOnClick }) {
   return (
@@ -130,8 +117,6 @@ export default function OpsDashboard() {
   const [metaEditTab, setMetaEditTab] = useState('variant');
   const [metaEditFields, setMetaEditFields] = useState({});
   const [labDiscrepancyOnly, setLabDiscrepancyOnly] = useState(false);
-  const [abandonedBuilds, setAbandonedBuilds] = useState([]);
-  const [insightsLoading, setInsightsLoading] = useState(false);
   const [showDiscrepancyDropdown, setShowDiscrepancyDropdown] = useState(false);
   const [componentData, setComponentData] = useState({ hubs: [], rims: [], spokes: [], nipples: [] });
   const [componentsLoaded, setComponentsLoaded] = useState(false);
@@ -2017,18 +2002,6 @@ return { isValid: missing.length === 0, missingFields: missing };
     } catch (e) { console.error(e); }
   };
 
-  const fetchAbandonedBuilds = async () => {
-    setInsightsLoading(true);
-    try {
-      const res = await fetch('/api/get-abandoned-builds', { headers: { 'x-dashboard-auth': password } });
-      if (res.ok) {
-        const data = await res.json();
-        setAbandonedBuilds(data.builds || []);
-      }
-    } catch (e) { console.error(e); }
-    setInsightsLoading(false);
-  };
-
   const syncCatalogFull = async () => {
     if (!confirm("Update Entire Catalog? This will sync all Tags, Technical Specs, and Metafield Definitions from Shopify.")) return;
     setLoading(true);
@@ -2693,8 +2666,7 @@ return { isValid: missing.length === 0, missingFields: missing };
                 </div>
              </div>
           )}
-          <SidebarLink icon={<BarChart size={18}/>} label="Insights & Analytics" active={activeTab === 'insights'} onClick={() => { setActiveTab('insights'); fetchAbandonedBuilds(); }} />
-          <SidebarLink icon={<ShieldCheck size={18}/>} label="Shop Health" active={activeTab === 'audit'} onClick={() => setActiveTab('audit')} />
+          <SidebarLink icon={<ShieldCheck size={18}/>} label="Shop Health" active={resolveTab(activeTab) === 'shop_health'} onClick={() => setActiveTab('shop_health')} />
           <SidebarLink icon={<Layers size={18}/>} label="Order Sheet" active={activeTab === 'order_sheet'} onClick={() => setActiveTab('order_sheet')} />
           <SidebarLink icon={<Volume2 size={18}/>} label="Hub Sound" active={activeTab === 'hub_sound'} onClick={() => setActiveTab('hub_sound')} />
           <SidebarLink icon={<ImageIcon size={18}/>} label="Social" active={activeTab === 'social'} onClick={() => setActiveTab('social')} />
@@ -2730,12 +2702,10 @@ return { isValid: missing.length === 0, missingFields: missing };
           <BtiSync {...{ fetchRules, loading, runManualSync, selectedVendors, setSelectedVendors, visibleVendorNames, vendorLogos, toggleVendor, setVisibleCount, btiSyncFilter, setBtiSyncFilter, btiSearch, setBtiSearch, rules, visibleCount, setEditingRule }} />
         ) : activeTab === 'product_lab' ? (
           <ProductLab {...{ duplicating, dupSourceProduct, getProductGroupedDiscrepancies, COMPONENT_SUGGESTIONS, toggleLabProduct, openDupModal, getVariantGroupKey, expandedProducts, setExpandedProducts, syncCatalogFull, loading, setActiveTab, selectedVendors, setSelectedVendors, visibleVendorNames, vendorLogos, toggleVendor, setVisibleCount, labSearch, setLabSearch, labCategory, setLabCategory, labDiscrepancyOnly, setLabDiscrepancyOnly, selectedLabProducts, setSelectedLabProducts, globalLabGroupMode, setGlobalLabGroupMode, setLabProductGroupModes, allUniqueRules, expandedGroups, setExpandedGroups, selectedLabVariants, setSelectedLabVariants, getDiscrepancies, metafieldRegistry, metafieldOptionsMap, toggleLabVariant, setLoading, fetchRules, syncFieldToFamily, setEditingRule, labProductGroupModes }} />
-        ) : activeTab === 'insights' ? (
-          <Insights {...{ loading, Activity, abandonedBuilds, rules, History, fetchAbandonedBuilds, insightsLoading }} />
         ) : activeTab === 'admin' ? (
           <AdminModule {...{ setAdminTab, adminTab, metafieldRegistry, setMetafieldRegistry, removeMetafield, addNewMetafield, visibleVendorNames, vendorLogos, ImageIcon, handleLogoUpdate, savingLogo }} />
-        ) : activeTab === 'audit' ? (
-          <ShopHealth {...{ HealthCard, rules }} />
+        ) : resolveTab(activeTab) === 'shop_health' ? (
+          <ShopHealth getAuth={() => password || localStorage.getItem('loam_ops_auth')} rules={rules} />
         ) : activeTab === 'currency_pricing' ? (
           <CurrencyPricing getAuth={() => password || localStorage.getItem('loam_ops_auth')} />
         ) : activeTab === 'own_orders' ? (
