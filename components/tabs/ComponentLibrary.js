@@ -113,7 +113,7 @@ export default function ComponentLibrary(props) {
 
                          <div className="pt-6 border-t border-zinc-100 flex items-center justify-between">
                             <div>
-                               <label className="block text-[10px] font-black uppercase text-zinc-400 tracking-[0.2em] italic mb-2">Status (label only, customers see all rows)</label>
+                               <label className="block text-[10px] font-black uppercase text-zinc-400 tracking-[0.2em] italic mb-2">Status (rows marked retired are hidden from customers; active rows are shown)</label>
                                <div className="flex gap-2 mb-4">{['All', 'active', 'retired'].map(st => (
                                   <button key={st} onClick={() => setComponentStatusFilter(st)} className={`px-3 py-1.5 rounded-xl border-2 text-[10px] font-black uppercase ${componentStatusFilter === st ? 'bg-black text-white border-black' : 'bg-white text-zinc-500 border-zinc-200'}`}>{st}</button>
                                ))}</div>

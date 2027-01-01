@@ -1,8 +1,14 @@
 import React from 'react';
 import { RefreshCcw, ChevronRight, Edit3, Search, Plus, Settings, X, ShieldAlert, ChevronDown, Info, ExternalLink, Loader2, AlertCircle } from 'lucide-react';
 
+const { filterLabRules, vendorsForCategory } = require('../../lib/product-lab-filter');
+
 export default function ProductLab(props) {
-  const { getProductGroupedDiscrepancies, COMPONENT_SUGGESTIONS, toggleLabProduct, openDupModal, getVariantGroupKey, expandedProducts, setExpandedProducts, syncCatalogFull, loading, setActiveTab, selectedVendors, setSelectedVendors, visibleVendorNames, vendorLogos, toggleVendor, setVisibleCount, labSearch, setLabSearch, labCategory, setLabCategory, labDiscrepancyOnly, setLabDiscrepancyOnly, selectedLabProducts, setSelectedLabProducts, globalLabGroupMode, setGlobalLabGroupMode, setLabProductGroupModes, allUniqueRules, expandedGroups, setExpandedGroups, selectedLabVariants, setSelectedLabVariants, getDiscrepancies, metafieldRegistry, metafieldOptionsMap, toggleLabVariant, setLoading, fetchRules, syncFieldToFamily, setEditingRule, labProductGroupModes } = props;
+  const { duplicating, dupSourceProduct, getProductGroupedDiscrepancies, COMPONENT_SUGGESTIONS, toggleLabProduct, openDupModal, getVariantGroupKey, expandedProducts, setExpandedProducts, syncCatalogFull, loading, setActiveTab, selectedVendors, setSelectedVendors, visibleVendorNames, vendorLogos, toggleVendor, setVisibleCount, labSearch, setLabSearch, labCategory, setLabCategory, labDiscrepancyOnly, setLabDiscrepancyOnly, selectedLabProducts, setSelectedLabProducts, globalLabGroupMode, setGlobalLabGroupMode, setLabProductGroupModes, allUniqueRules, expandedGroups, setExpandedGroups, selectedLabVariants, setSelectedLabVariants, getDiscrepancies, metafieldRegistry, metafieldOptionsMap, toggleLabVariant, setLoading, fetchRules, syncFieldToFamily, setEditingRule, labProductGroupModes } = props;
+  // vendor buttons: after a component type is chosen, only vendors that have a product of that type (ticked vendors stay)
+  // only the product being duplicated shows Processing; the page-wide loading flag no longer touches these buttons
+  const isDupBusy = (product) => !!duplicating && !!dupSourceProduct && String(dupSourceProduct.shopify_product_id) === String(product.shopify_product_id);
+  const vendorButtonNames = vendorsForCategory(allUniqueRules, labCategory, visibleVendorNames, selectedVendors);
 
   return (
     <>
@@ -41,7 +47,7 @@ export default function ProductLab(props) {
                  >
                    All Vendors
                  </button>
-                 {visibleVendorNames.map(v => {
+                 {vendorButtonNames.map(v => {
                    const logo = vendorLogos.find(l => l.name.toLowerCase() === v.toLowerCase());
                    const isActive = selectedVendors.includes(v);
                    return (
@@ -136,24 +142,7 @@ export default function ProductLab(props) {
                   </thead>
                   <tbody className="divide-y divide-zinc-50">
                     {(() => {
-                      const filtered = Object.values(allUniqueRules.filter(r => {
-                        const matchesVendor = selectedVendors.length === 0 || selectedVendors.includes(r.vendor_name);
-                        const normalize = (str) => String(str || "").toLowerCase().replace(/×/g, 'x').replace(/\s+/g, ' ').trim();
-                        const searchString = normalize(labSearch);
-                        const searchTokens = searchString ? searchString.split(' ').filter(Boolean) : [];
-                        const searchMatch = searchTokens.length === 0 || searchTokens.every(token => 
-                           normalize(r.title).includes(token) || normalize(r.vendor_name).includes(token)
-                        );
-
-                        const labTags = ['component:hub','component:rim','component:spoke','component:nipple','component:valvestem','component:freehub', 'addon','accessory','spoke','nipple','valvestem','hub','rim','freehub', 'handbuilt'];
-                        const itemTags = Array.isArray(r.tags) ? r.tags.map(t => t.toLowerCase()) : [];
-                        
-                        if (itemTags.includes('lab-ignore')) return false;
-
-                        const isLabItem = itemTags.some(t => labTags.includes(t.toLowerCase()));
-                        const matchesCategory = labCategory === 'all' || itemTags.some(t => t.toLowerCase() === labCategory);
-                        return matchesVendor && isLabItem && matchesCategory && searchMatch;
-                      }).reduce((acc, r) => {
+                      const filtered = Object.values(filterLabRules(allUniqueRules, { category: labCategory, selectedVendors, search: labSearch }).reduce((acc, r) => {
                         if (!acc[r.shopify_product_id]) acc[r.shopify_product_id] = { ...r, variantCount: 0 };
                         acc[r.shopify_product_id].variantCount++;
                         return acc;
@@ -243,11 +232,11 @@ export default function ProductLab(props) {
                                   </button>
                                   <button 
                                     onClick={() => openDupModal(product)} 
-                                    disabled={loading}
-                                    className={`bg-zinc-100 border-2 border-transparent hover:border-black text-zinc-600 px-4 py-2 rounded-xl text-[10px] font-black uppercase transition-all flex items-center gap-2 ${loading ? 'opacity-50 cursor-not-allowed' : ''}`}
+                                    disabled={duplicating}
+                                    className={`bg-zinc-100 border-2 border-transparent hover:border-black text-zinc-600 px-4 py-2 rounded-xl text-[10px] font-black uppercase transition-all flex items-center gap-2 ${isDupBusy(product) ? 'opacity-50 cursor-not-allowed' : ''}`}
                                   >
-                                    <RefreshCcw size={12} className={loading ? 'animate-spin' : ''}/>
-                                    {loading ? 'Processing...' : 'Duplicate'}
+                                    <RefreshCcw size={12} className={isDupBusy(product) ? 'animate-spin' : ''}/>
+                                    {isDupBusy(product) ? 'Processing...' : 'Duplicate'}
                                   </button>
                                 </div>
                               </td>

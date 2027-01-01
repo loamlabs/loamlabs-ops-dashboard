@@ -4,6 +4,7 @@ import dynamic from 'next/dynamic';
 import VendorWatcher from '../components/tabs/VendorWatcher';
 import { RefreshCcw, RefreshCw, Search, Package, ShieldCheck, ShieldAlert, Plus, X, Info, Image as ImageIcon, Loader2, LogOut, ChevronUp, ChevronDown, ChevronRight, Trash2, AlertCircle, AlertTriangle, Zap, ZapOff, DollarSign, Tag, History, Activity, Beaker, Edit3, Edit, Settings, ExternalLink, BarChart, Database, CheckCircle, Layers, Clock, Copy, Volume2 } from 'lucide-react';
 import { findLegacyKeys } from '../lib/components-keys';
+import { fieldId as metaFieldId, buildRequests as buildMetaRequests } from '../lib/meta-edit';
 import { hydrateRows, rowIdOf } from '../lib/component-rows';
 import { proposeLinksForProduct } from '../lib/link-variants';
 import { countConnections } from '../lib/vendor-connections';
@@ -114,6 +115,7 @@ export default function OpsDashboard() {
   const [bulkEditUrl, setBulkEditUrl] = useState('');
   const [showDupModal, setShowDupModal] = useState(false);
   const [dupSourceProduct, setDupSourceProduct] = useState(null);
+  const [duplicating, setDuplicating] = useState(false);   // only the Duplicate buttons use this; the page-wide loading flag no longer turns them to Processing
   const [dupOptions, setDupOptions] = useState({ 
     newTitle: '', 
     includeMedia: true, 
@@ -2079,14 +2081,14 @@ return { isValid: missing.length === 0, missingFields: missing };
 
   const executeDuplication = async () => {
     if (!dupSourceProduct) return;
-    setLoading(true);
+    setDuplicating(true);
     try {
       const res = await fetch('/api/duplicate-product', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-dashboard-auth': password }, body: JSON.stringify({ productId: `gid://shopify/Product/${dupSourceProduct.shopify_product_id}`, options: dupOptions }) });
       const data = await res.json();
       if (res.ok) { showNotification("âœ… " + data.message); setShowDupModal(false); fetchRules(); }
       else { showNotification("âŒ Error: " + data.error, 'error'); }
     } catch (e) { console.error(e); showNotification("âŒ Critical Error during duplication.", 'error'); }
-    setLoading(false);
+    setDuplicating(false);
   };
 
   const bulkSetAutoSync = async (state) => {
@@ -2374,50 +2376,24 @@ return { isValid: missing.length === 0, missingFields: missing };
   };
 
   const saveBulkMetafields = async () => {
-    const validEntries = Object.entries(metaEditFields).filter(([_, val]) => val !== undefined && val !== '' && val !== '_CONFLICT_');
-    
-    const productFields = validEntries.map(([key, val]) => ({ key, val, reg: metafieldRegistry.find(m => m.key === key) }))
-      .filter(f => f.reg && f.reg.target === 'product')
-      .map(f => ({ namespace: 'custom', key: f.key.replace(/^product_/, ''), value: f.val, type: f.reg.type }));
-
-    const variantFields = validEntries.map(([key, val]) => ({ key, val, reg: metafieldRegistry.find(m => m.key === key) }))
-      .filter(f => f.reg && f.reg.target === 'variant' && f.key !== '_variant_image_url')
-      .map(f => ({ namespace: 'custom', key: f.key.replace(/^variant_/, ''), value: f.val, type: f.reg.type }));
-    
-    const imageUrlField = validEntries.find(([key]) => key === '_variant_image_url');
-    const imageUrl = imageUrlField ? imageUrlField[1] : null;
-    
-    if (productFields.length === 0 && variantFields.length === 0 && !imageUrl) {
+    const firstVariantRow = allUniqueRules.find(r => selectedLabVariants.includes(String(r.shopify_variant_id)));
+    const { requests, empty } = buildMetaRequests({ fields: metaEditFields, registry: metafieldRegistry, selectedProducts: selectedLabProducts, selectedVariants: selectedLabVariants, firstVariantProductId: firstVariantRow ? firstVariantRow.shopify_product_id : null });
+    if (empty) {
       alert("No valid fields found to sync! Did you define the metafield properly?");
       return;
     }
     setLoading(true);
     try {
       const auth = localStorage.getItem('loam_ops_auth');
-      if (selectedLabProducts.length > 0 && productFields.length > 0) {
+      for (const body of requests) {
         const res = await fetch('/api/bulk-update-metafields', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-dashboard-auth': auth },
-          body: JSON.stringify({ ids: selectedLabProducts, metafields: productFields, targetType: 'Product' })
+          body: JSON.stringify(body)
         });
         if (!res.ok) {
           const errData = await res.json().catch(()=>({}));
-          throw new Error(errData.error || errData.details || "Failed to update Product metafields");
-        }
-      }
-      if (selectedLabVariants.length > 0 && (variantFields.length > 0 || imageUrl)) {
-        // Find the product ID for these variants from the local state
-        const firstVariantRow = allUniqueRules.find(r => selectedLabVariants.includes(String(r.shopify_variant_id)));
-        const productId = firstVariantRow ? firstVariantRow.shopify_product_id : null;
-
-        const res = await fetch('/api/bulk-update-metafields', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-dashboard-auth': auth },
-          body: JSON.stringify({ ids: selectedLabVariants, metafields: variantFields, targetType: 'ProductVariant', imageUrl, productId })
-        });
-        if (!res.ok) {
-          const errData = await res.json().catch(()=>({}));
-          throw new Error(errData.error || errData.details || "Failed to update Variant metafields");
+          throw new Error(errData.error || errData.details || (body.targetType === 'Product' ? "Failed to update Product metafields" : "Failed to update Variant metafields"));
         }
       }
       setShowMetaEditModal(false);
@@ -2472,7 +2448,7 @@ return { isValid: missing.length === 0, missingFields: missing };
             metafieldRegistry.forEach(reg => {
               if (reg.target !== 'product') return;
               const m = data.productMetafields.find(meta => reg.key === `product_${meta.key}` || reg.key === meta.key);
-              trackValue(reg.key, m ? m.value : '');
+              trackValue(metaFieldId(reg), m ? m.value : '');
             });
           }
           if (data.variantsMetafields) {
@@ -2485,7 +2461,7 @@ return { isValid: missing.length === 0, missingFields: missing };
                  metafieldRegistry.forEach(reg => {
                    if (reg.target !== 'variant') return;
                    const m = vData.find(meta => reg.key === `variant_${meta.key}` || reg.key === meta.key);
-                   trackValue(reg.key, m ? m.value : '');
+                   trackValue(metaFieldId(reg), m ? m.value : '');
                  });
                }
              });
@@ -2764,7 +2740,7 @@ return { isValid: missing.length === 0, missingFields: missing };
         ) : activeTab === 'bti_sync' ? (
           <BtiSync {...{ fetchRules, loading, runManualSync, selectedVendors, setSelectedVendors, visibleVendorNames, vendorLogos, toggleVendor, setVisibleCount, btiSyncFilter, setBtiSyncFilter, btiSearch, setBtiSearch, rules, visibleCount, setEditingRule }} />
         ) : activeTab === 'product_lab' ? (
-          <ProductLab {...{ getProductGroupedDiscrepancies, COMPONENT_SUGGESTIONS, toggleLabProduct, openDupModal, getVariantGroupKey, expandedProducts, setExpandedProducts, syncCatalogFull, loading, setActiveTab, selectedVendors, setSelectedVendors, visibleVendorNames, vendorLogos, toggleVendor, setVisibleCount, labSearch, setLabSearch, labCategory, setLabCategory, labDiscrepancyOnly, setLabDiscrepancyOnly, selectedLabProducts, setSelectedLabProducts, globalLabGroupMode, setGlobalLabGroupMode, setLabProductGroupModes, allUniqueRules, expandedGroups, setExpandedGroups, selectedLabVariants, setSelectedLabVariants, getDiscrepancies, metafieldRegistry, metafieldOptionsMap, toggleLabVariant, setLoading, fetchRules, syncFieldToFamily, setEditingRule, labProductGroupModes }} />
+          <ProductLab {...{ duplicating, dupSourceProduct, getProductGroupedDiscrepancies, COMPONENT_SUGGESTIONS, toggleLabProduct, openDupModal, getVariantGroupKey, expandedProducts, setExpandedProducts, syncCatalogFull, loading, setActiveTab, selectedVendors, setSelectedVendors, visibleVendorNames, vendorLogos, toggleVendor, setVisibleCount, labSearch, setLabSearch, labCategory, setLabCategory, labDiscrepancyOnly, setLabDiscrepancyOnly, selectedLabProducts, setSelectedLabProducts, globalLabGroupMode, setGlobalLabGroupMode, setLabProductGroupModes, allUniqueRules, expandedGroups, setExpandedGroups, selectedLabVariants, setSelectedLabVariants, getDiscrepancies, metafieldRegistry, metafieldOptionsMap, toggleLabVariant, setLoading, fetchRules, syncFieldToFamily, setEditingRule, labProductGroupModes }} />
         ) : activeTab === 'insights' ? (
           <Insights {...{ runManualAuditReport, loading, Activity, abandonedBuilds, rules, History, fetchAbandonedBuilds, insightsLoading }} />
         ) : activeTab === 'admin' ? (
@@ -2890,6 +2866,7 @@ return { isValid: missing.length === 0, missingFields: missing };
                            if (productFields.length === 0 && variantFields.length === 0) return null;
                            
                            const renderField = (m) => {
+                             const fid = metaFieldId(m);
                              const realKey = m.key.replace(/^(product_|variant_)/, '');
                              const dynamicOptions = metafieldOptionsMap[realKey] || metafieldOptionsMap[m.key];
                              const isBool = m.type === 'boolean' || dynamicOptions === 'boolean';
@@ -2899,23 +2876,23 @@ return { isValid: missing.length === 0, missingFields: missing };
                              const mappedOptions = hasOptions ? (dynamicOptions || m.options) : [];
 
                              return (
-                             <div key={m.key}>
+                             <div key={fid}>
                                 <div className="flex items-center gap-2 mb-1.5">
                                    <label className="text-[11px] font-black uppercase text-zinc-500 tracking-widest">{m.label}</label>
-                                   {metaEditFields[m.key] === '_CONFLICT_' && <span className="text-[9px] font-black uppercase tracking-widest bg-amber-100 text-amber-700 px-2 py-0.5 rounded-md shadow-sm border border-amber-200">Mixed</span>}
+                                   {metaEditFields[fid] === '_CONFLICT_' && <span className="text-[9px] font-black uppercase tracking-widest bg-amber-100 text-amber-700 px-2 py-0.5 rounded-md shadow-sm border border-amber-200">Mixed</span>}
                                 </div>
                                 <div className="relative">
-                                    {metaEditFields[m.key] === '_CONFLICT_' && (
+                                    {metaEditFields[fid] === '_CONFLICT_' && (
                                        <div className="absolute inset-[2px] z-10 flex items-center justify-center bg-zinc-100/90 backdrop-blur-[1px] rounded-[10px] border border-dashed border-zinc-300 group">
-                                          <button className="bg-white px-3 py-1.5 rounded-lg text-[10px] font-black uppercase shadow-sm border border-zinc-200 hover:border-black transition-all flex items-center gap-2 text-zinc-500 hover:text-black hover:bg-zinc-100 group-hover:scale-105" onClick={() => setMetaEditFields({...metaEditFields, [m.key]: ''})}>
+                                          <button className="bg-white px-3 py-1.5 rounded-lg text-[10px] font-black uppercase shadow-sm border border-zinc-200 hover:border-black transition-all flex items-center gap-2 text-zinc-500 hover:text-black hover:bg-zinc-100 group-hover:scale-105" onClick={() => setMetaEditFields({...metaEditFields, [fid]: ''})}>
                                              🔓 Unlock to Override
                                           </button>
                                        </div>
                                     )}
                                     {isBool ? (
                                        <select
-                                         value={metaEditFields[m.key] !== undefined && metaEditFields[m.key] !== '_CONFLICT_' ? String(metaEditFields[m.key]) : ''}
-                                         onChange={e => setMetaEditFields({...metaEditFields, [m.key]: e.target.value === '' ? undefined : e.target.value === 'true'})}
+                                         value={metaEditFields[fid] !== undefined && metaEditFields[fid] !== '_CONFLICT_' ? String(metaEditFields[fid]) : ''}
+                                         onChange={e => setMetaEditFields({...metaEditFields, [fid]: e.target.value === '' ? undefined : e.target.value === 'true'})}
                                          className="w-full bg-zinc-50 border-2 border-zinc-100 rounded-xl px-4 py-3 outline-none focus:border-black transition-all font-bold text-sm"
                                        >
                                          <option value="">-- No Change --</option>
@@ -2926,12 +2903,12 @@ return { isValid: missing.length === 0, missingFields: missing };
                                        <div className="w-full bg-zinc-50 border-2 border-zinc-100 rounded-xl px-4 py-3 outline-none focus:border-black transition-all font-bold text-sm max-h-48 overflow-y-auto space-y-2">
                                           {mappedOptions.map(opt => {
                                              const isSelected = (() => {
-                                                if (metaEditFields[m.key] === '_CONFLICT_' || !metaEditFields[m.key]) return false;
+                                                if (metaEditFields[fid] === '_CONFLICT_' || !metaEditFields[fid]) return false;
                                                 try {
-                                                  const p = JSON.parse(metaEditFields[m.key]);
+                                                  const p = JSON.parse(metaEditFields[fid]);
                                                   return Array.isArray(p) && p.includes(opt);
                                                 } catch(e) { 
-                                                   return metaEditFields[m.key].split(',').map(s=>s.trim()).includes(opt); 
+                                                   return metaEditFields[fid].split(',').map(s=>s.trim()).includes(opt); 
                                                 }
                                              })();
                                              return (
@@ -2943,19 +2920,19 @@ return { isValid: missing.length === 0, missingFields: missing };
                                                    onChange={(e) => {
                                                      const checked = e.target.checked;
                                                      let current = [];
-                                                     if (metaEditFields[m.key] !== '_CONFLICT_' && metaEditFields[m.key]) {
+                                                     if (metaEditFields[fid] !== '_CONFLICT_' && metaEditFields[fid]) {
                                                         try { 
-                                                           current = JSON.parse(metaEditFields[m.key]); 
+                                                           current = JSON.parse(metaEditFields[fid]); 
                                                            if(!Array.isArray(current)) current = [current]; 
                                                         } catch(err) { 
-                                                           current = metaEditFields[m.key].split(',').map(s=>s.trim()).filter(Boolean); 
+                                                           current = metaEditFields[fid].split(',').map(s=>s.trim()).filter(Boolean); 
                                                         }
                                                      }
                                                      if (checked) current.push(opt);
                                                      else current = current.filter(x => x !== opt);
                                                      
-                                                     if (current.length === 0) setMetaEditFields({...metaEditFields, [m.key]: ''});
-                                                     else setMetaEditFields({...metaEditFields, [m.key]: m.type?.startsWith('list.') ? JSON.stringify(current) : current.join(', ')});
+                                                     if (current.length === 0) setMetaEditFields({...metaEditFields, [fid]: ''});
+                                                     else setMetaEditFields({...metaEditFields, [fid]: m.type?.startsWith('list.') ? JSON.stringify(current) : current.join(', ')});
                                                    }}
                                                  />
                                                  <span className="text-xs text-zinc-600 group-hover:text-black">{opt}</span>
@@ -2965,8 +2942,8 @@ return { isValid: missing.length === 0, missingFields: missing };
                                        </div>
                                     ) : hasOptions ? (
                                        <select
-                                         value={(metaEditFields[m.key] !== '_CONFLICT_' ? String(metaEditFields[m.key]) : '') || ''}
-                                         onChange={e => setMetaEditFields({...metaEditFields, [m.key]: e.target.value})}
+                                         value={(metaEditFields[fid] !== '_CONFLICT_' ? String(metaEditFields[fid]) : '') || ''}
+                                         onChange={e => setMetaEditFields({...metaEditFields, [fid]: e.target.value})}
                                          className="w-full bg-zinc-50 border-2 border-zinc-100 rounded-xl px-4 py-3 outline-none focus:border-black transition-all font-bold text-sm"
                                        >
                                          <option value="">-- No Change --</option>
@@ -2976,16 +2953,16 @@ return { isValid: missing.length === 0, missingFields: missing };
                                        <textarea
                                          placeholder="Paste JSON configuration..."
                                          className="w-full bg-zinc-50 border-2 border-zinc-100 rounded-xl px-4 py-3 outline-none focus:border-black transition-all font-mono text-xs placeholder:text-zinc-300 placeholder:italic placeholder:font-sans min-h-[120px]"
-                                         value={(metaEditFields[m.key] !== '_CONFLICT_' ? metaEditFields[m.key] : '') || ''}
-                                         onChange={(e) => setMetaEditFields({...metaEditFields, [m.key]: e.target.value})}
+                                         value={(metaEditFields[fid] !== '_CONFLICT_' ? metaEditFields[fid] : '') || ''}
+                                         onChange={(e) => setMetaEditFields({...metaEditFields, [fid]: e.target.value})}
                                        />
                                     ) : (
                                        <input 
                                          type="text" 
                                          placeholder="Leave blank to keep existing..."
                                          className="w-full bg-zinc-50 border-2 border-zinc-100 rounded-xl px-4 py-3 outline-none focus:border-black transition-all font-bold text-sm placeholder:text-zinc-300 placeholder:italic"
-                                         value={(metaEditFields[m.key] !== '_CONFLICT_' ? metaEditFields[m.key] : '') || ''}
-                                         onChange={(e) => setMetaEditFields({...metaEditFields, [m.key]: e.target.value})}
+                                         value={(metaEditFields[fid] !== '_CONFLICT_' ? metaEditFields[fid] : '') || ''}
+                                         onChange={(e) => setMetaEditFields({...metaEditFields, [fid]: e.target.value})}
                                        />
                                     )}
                                 </div>
