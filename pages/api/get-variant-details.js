@@ -1,3 +1,4 @@
+import { SHOPIFY_API_VERSION } from '../../lib/shopify-api-version';
 
 async function getShopifyToken() {
   const shopName = process.env.SHOPIFY_SHOP_NAME;
@@ -49,7 +50,7 @@ export default async function handler(req, res) {
 
   try {
     const adminToken = await getShopifyToken();
-    const shopifyUrl = `https://${process.env.SHOPIFY_SHOP_NAME}.myshopify.com/admin/api/2024-04/graphql.json`;
+    const shopifyUrl = `https://${process.env.SHOPIFY_SHOP_NAME}.myshopify.com/admin/api/${SHOPIFY_API_VERSION}/graphql.json`;
 
     // Map short IDs to Shopify GIDs - Shopify Variant GID is 'gid://shopify/ProductVariant/ID'
     const gids = variantIds.map(id => {

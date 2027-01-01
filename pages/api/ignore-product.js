@@ -1,3 +1,4 @@
+import { SHOPIFY_API_VERSION } from '../../lib/shopify-api-version';
 import { createClient } from '@supabase/supabase-js';
 
 
@@ -55,7 +56,7 @@ export default async function handler(req, res) {
       const productGid = `gid://shopify/Product/${pid}`;
       
       const IGNORE_TAG = "watcher-ignore";
-      const updateRes = await fetch(`https://${process.env.SHOPIFY_SHOP_NAME}.myshopify.com/admin/api/2024-04/graphql.json`, {
+      const updateRes = await fetch(`https://${process.env.SHOPIFY_SHOP_NAME}.myshopify.com/admin/api/${SHOPIFY_API_VERSION}/graphql.json`, {
         method: 'POST',
         headers: { 'X-Shopify-Access-Token': adminToken, 'Content-Type': 'application/json' },
         body: JSON.stringify({

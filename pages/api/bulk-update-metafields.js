@@ -1,3 +1,4 @@
+import { SHOPIFY_API_VERSION } from '../../lib/shopify-api-version';
 import { createClient } from '@supabase/supabase-js';
 
 const SHOPIFY_DOMAIN = `${process.env.SHOPIFY_SHOP_NAME}.myshopify.com`;
@@ -84,7 +85,7 @@ export default async function handler(req, res) {
       
       const chunkSize = 25;
       for (let i = 0; i < metafieldsToSet.length; i += chunkSize) {
-        const shopifyRes = await fetch(`https://${SHOPIFY_DOMAIN}/admin/api/2024-01/graphql.json`, {
+        const shopifyRes = await fetch(`https://${SHOPIFY_DOMAIN}/admin/api/${SHOPIFY_API_VERSION}/graphql.json`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-Shopify-Access-Token': SHOPIFY_TOKEN },
           body: JSON.stringify({ query: setMetaMutation, variables: { metafields: metafieldsToSet.slice(i, i + chunkSize) } })
@@ -122,7 +123,7 @@ export default async function handler(req, res) {
       const variantIds = ids.map(id => parseInt(String(id).split('/').pop(), 10));
       
       // Fetch existing product images to avoid duplicating the same image
-      const imagesRes = await fetch(`https://${SHOPIFY_DOMAIN}/admin/api/2024-04/products/${cleanProdId}/images.json`, {
+      const imagesRes = await fetch(`https://${SHOPIFY_DOMAIN}/admin/api/${SHOPIFY_API_VERSION}/products/${cleanProdId}/images.json`, {
         headers: { 'X-Shopify-Access-Token': SHOPIFY_TOKEN }
       });
       const imagesData = await imagesRes.json();
@@ -135,7 +136,7 @@ export default async function handler(req, res) {
       if (match) {
         // Image exists, append the new variant IDs to it
         const mergedVariantIds = Array.from(new Set([...(match.variant_ids || []), ...variantIds]));
-        const updateRes = await fetch(`https://${SHOPIFY_DOMAIN}/admin/api/2024-04/products/${cleanProdId}/images/${match.id}.json`, {
+        const updateRes = await fetch(`https://${SHOPIFY_DOMAIN}/admin/api/${SHOPIFY_API_VERSION}/products/${cleanProdId}/images/${match.id}.json`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json', 'X-Shopify-Access-Token': SHOPIFY_TOKEN },
           body: JSON.stringify({ image: { id: match.id, variant_ids: mergedVariantIds } })
@@ -143,7 +144,7 @@ export default async function handler(req, res) {
         if (!updateRes.ok) throw new Error("Failed to update existing product image with variants");
       } else {
         // Image doesn't exist on product, upload it and assign to variants
-        const createRes = await fetch(`https://${SHOPIFY_DOMAIN}/admin/api/2024-04/products/${cleanProdId}/images.json`, {
+        const createRes = await fetch(`https://${SHOPIFY_DOMAIN}/admin/api/${SHOPIFY_API_VERSION}/products/${cleanProdId}/images.json`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-Shopify-Access-Token': SHOPIFY_TOKEN },
           body: JSON.stringify({ image: { src: imageUrl, variant_ids: variantIds } })

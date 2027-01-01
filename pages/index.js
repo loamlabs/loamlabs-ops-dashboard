@@ -2042,17 +2042,6 @@ return { isValid: missing.length === 0, missingFields: missing };
     setLoading(false);
   };
 
-  const runManualAuditReport = async () => {
-    if (!confirm("Trigger Manual Data Audit & Abandoned Build Email Report?")) return;
-    setLoading(true);
-    try {
-      const res = await fetch('/api/run-daily-tasks', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-dashboard-auth': password } });
-      const data = await res.json();
-      showNotification("Status: " + data.message);
-    } catch (e) { showNotification("Failed to run audit.", 'error'); }
-    setLoading(false);
-  };
-
   const updateRule = async (id, updates) => {
     setLoading(true);
     try {
@@ -2742,7 +2731,7 @@ return { isValid: missing.length === 0, missingFields: missing };
         ) : activeTab === 'product_lab' ? (
           <ProductLab {...{ duplicating, dupSourceProduct, getProductGroupedDiscrepancies, COMPONENT_SUGGESTIONS, toggleLabProduct, openDupModal, getVariantGroupKey, expandedProducts, setExpandedProducts, syncCatalogFull, loading, setActiveTab, selectedVendors, setSelectedVendors, visibleVendorNames, vendorLogos, toggleVendor, setVisibleCount, labSearch, setLabSearch, labCategory, setLabCategory, labDiscrepancyOnly, setLabDiscrepancyOnly, selectedLabProducts, setSelectedLabProducts, globalLabGroupMode, setGlobalLabGroupMode, setLabProductGroupModes, allUniqueRules, expandedGroups, setExpandedGroups, selectedLabVariants, setSelectedLabVariants, getDiscrepancies, metafieldRegistry, metafieldOptionsMap, toggleLabVariant, setLoading, fetchRules, syncFieldToFamily, setEditingRule, labProductGroupModes }} />
         ) : activeTab === 'insights' ? (
-          <Insights {...{ runManualAuditReport, loading, Activity, abandonedBuilds, rules, History, fetchAbandonedBuilds, insightsLoading }} />
+          <Insights {...{ loading, Activity, abandonedBuilds, rules, History, fetchAbandonedBuilds, insightsLoading }} />
         ) : activeTab === 'admin' ? (
           <AdminModule {...{ setAdminTab, adminTab, metafieldRegistry, setMetafieldRegistry, removeMetafield, addNewMetafield, visibleVendorNames, vendorLogos, ImageIcon, handleLogoUpdate, savingLogo }} />
         ) : activeTab === 'audit' ? (

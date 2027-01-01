@@ -1,3 +1,4 @@
+import { SHOPIFY_API_VERSION } from '../../lib/shopify-api-version';
 import { getShopifyToken } from '../../lib/build-guard-run';
 import { makeGql } from '../../lib/build-guard-shopify';
 
@@ -14,7 +15,7 @@ export default async function handler(req, res) {
   if (cache && Date.now() - cache.at < TTL_MS) return res.status(200).json({ ids: cache.ids, cached: true, ms: Date.now() - t0 });
   try {
     const token = await getShopifyToken(fetch, process.env);
-    const gql = makeGql(fetch, process.env.SHOPIFY_SHOP_NAME, token, '2025-01');
+    const gql = makeGql(fetch, process.env.SHOPIFY_SHOP_NAME, token, SHOPIFY_API_VERSION);
     const ids = []; let cursor = null;
     for (let page = 0; page < 40; page++) {
       const d = await gql('query($c:String){products(first:250,after:$c,query:"status:active"){pageInfo{hasNextPage endCursor} nodes{id}}}', { c: cursor });

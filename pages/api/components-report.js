@@ -1,3 +1,4 @@
+import { SHOPIFY_API_VERSION } from '../../lib/shopify-api-version';
 import { readFile } from '../../lib/components-store';
 import { validationReport, coverageReport, driftReport } from '../../lib/components-report';
 import { productsByTag, variantFacts } from '../../lib/components-shopify-read';
@@ -16,7 +17,7 @@ export default async function handler(req, res) {
         const file = await readFile({ repo, pat, name: tab });
         if (!file.ok) return res.status(502).json({ error: file.error });
         const ex = await readFile({ repo, pat, name: 'excluded', allowMissing: true });
-        const gql = makeGql(fetch, process.env.SHOPIFY_SHOP_NAME, await getShopifyToken(fetch, process.env), '2025-01');
+        const gql = makeGql(fetch, process.env.SHOPIFY_SHOP_NAME, await getShopifyToken(fetch, process.env), SHOPIFY_API_VERSION);
         const products = await productsByTag(gql, TAGS[tab]);
         const linked = file.data.map((r) => String(r.shopify_variant_id || r['Variant ID'] || '')).filter(Boolean);
         const facts = await variantFacts(gql, linked);

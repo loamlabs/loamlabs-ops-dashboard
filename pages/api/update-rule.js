@@ -1,3 +1,4 @@
+import { SHOPIFY_API_VERSION } from '../../lib/shopify-api-version';
 import { createClient } from '@supabase/supabase-js';
 
 // Initialize Supabase only if credentials exist
@@ -61,7 +62,7 @@ export default async function handler(req, res) {
           const ownerId = `gid://shopify/Product/${updates.shopify_product_id}`;
           const inputs = metafields.map(m => ({ ...m, ownerId }));
 
-          await fetch(`https://${process.env.SHOPIFY_SHOP_NAME}.myshopify.com/admin/api/2024-01/graphql.json`, {
+          await fetch(`https://${process.env.SHOPIFY_SHOP_NAME}.myshopify.com/admin/api/${SHOPIFY_API_VERSION}/graphql.json`, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',

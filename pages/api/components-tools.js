@@ -1,3 +1,4 @@
+import { SHOPIFY_API_VERSION } from '../../lib/shopify-api-version';
 import { FILES, readFile, saveFiles, historyWithDiff, restoreVersion, updateListFile } from '../../lib/components-store';
 import { rowsFromCsv, previewImport } from '../../lib/components-csv';
 import { liveStatusLookup } from '../../lib/shopify-variant-status';
@@ -68,7 +69,7 @@ export default async function handler(req, res) {
         }
         if (action === 'push-preview' || action === 'push' || action === 'push-undo') {
             if (tab !== 'rims') return res.status(400).json({ error: 'Push exists for rims only.' });
-            const gql = makeGql(fetch, process.env.SHOPIFY_SHOP_NAME, await getShopifyToken(fetch, process.env), '2025-01');
+            const gql = makeGql(fetch, process.env.SHOPIFY_SHOP_NAME, await getShopifyToken(fetch, process.env), SHOPIFY_API_VERSION);
             const variantId = String(body.variantId || '');
             const facts = (await variantFacts(gql, [variantId]))[variantId];
             const readCurrent = async () => (await variantFacts(gql, [variantId]))[variantId];

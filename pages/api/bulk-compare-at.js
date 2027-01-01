@@ -1,3 +1,4 @@
+import { SHOPIFY_API_VERSION } from '../../lib/shopify-api-version';
 import { createClient } from '@supabase/supabase-js';
 
 // Initialize Supabase only if credentials exist
@@ -66,7 +67,7 @@ export default async function handler(req, res) {
       try {
         // Update Shopify variant compare_at_price
         const shopRes = await fetch(
-          `https://${process.env.SHOPIFY_SHOP_NAME}.myshopify.com/admin/api/2024-04/variants/${rule.shopify_variant_id}.json`,
+          `https://${process.env.SHOPIFY_SHOP_NAME}.myshopify.com/admin/api/${SHOPIFY_API_VERSION}/variants/${rule.shopify_variant_id}.json`,
           {
             method: 'PUT',
             headers: { 'X-Shopify-Access-Token': adminToken, 'Content-Type': 'application/json' },

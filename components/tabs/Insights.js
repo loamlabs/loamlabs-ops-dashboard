@@ -2,7 +2,7 @@ import React from 'react';
 import { RefreshCcw, Activity, History, Search, Plus, Settings, X, ShieldAlert, ChevronDown, Info, ExternalLink, Loader2, AlertCircle, Clock, ShieldCheck, Layers, FileDown, Eye, CheckCircle2, Copy, Play, ArrowDownToLine, GitMerge, FileUp, Save, UploadCloud, FileEdit, HelpCircle } from 'lucide-react';
 
 export default function Insights(props) {
-  const { runManualAuditReport, loading, Activity, abandonedBuilds, rules, History, fetchAbandonedBuilds, insightsLoading } = props;
+  const { loading, Activity, abandonedBuilds, rules, History, fetchAbandonedBuilds, insightsLoading } = props;
 
   return (
            <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
@@ -11,9 +11,7 @@ export default function Insights(props) {
                   <h1 className="text-4xl font-black tracking-tight text-zinc-900 uppercase italic">Operational Insights</h1>
                   <p className="text-[10px] font-black text-zinc-400 uppercase tracking-widest mt-1 italic tracking-[0.2em]">Customer Behavior & Catalog Health</p>
                 </div>
-                <button onClick={runManualAuditReport} disabled={loading} className="bg-black text-white px-6 py-3 rounded-xl font-black uppercase text-[10px] flex items-center gap-2 hover:bg-zinc-800 transition-all shadow-lg">
-                  <Activity size={14}/> Run Daily Audit & Reports
-                </button>
+                <p className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest max-w-[14rem] text-right" data-testid="daily-audit-note">The daily audit and abandoned-build email run by themselves at 9:00 am EST.</p>
               </div>
 
               <div className="grid grid-cols-3 gap-8 mb-12">
