@@ -84,7 +84,7 @@ test('after a save: "Saved to the order note.", the slip warning only when slipC
   const save = page.slice(page.indexOf('const saveNote'), page.indexOf('const undoNote')); assert.ok(save.includes('load();'));
 });
 test('every error is plain words, never a code', () => {
-  const want = { ORDER_CANCELLED: /cancelled, so nothing was written/, BACKUP_NOT_AVAILABLE: /backup table is not set up yet, so nothing was written\. Run the backup SQL first\./, NOTE_CHANGED: /Press Preview again/, NOTHING_TO_UNDO: /no earlier note/, NOTE_TOO_LONG: /5000/ };
+  const want = { ORDER_CANCELLED: /cancelled, so nothing was written/, BACKUP_NOT_AVAILABLE: /^The note could not be backed up, so nothing was written\. Try again in a minute; if it keeps happening, tell Jerry's lead agent\.$/, NOTE_CHANGED: /Press Preview again/, NOTHING_TO_UNDO: /no earlier note/, NOTE_TOO_LONG: /5000/ };
   for (const [code, re] of Object.entries(want)) assert.match(O.noteErrorText(code, 'save', code), re);
   assert.equal(O.noteErrorText('NOTE_CHANGED', 'undo'), 'The note was changed in Shopify after you saved, so nothing was put back.');
   assert.equal(O.noteErrorText('SOMETHING_NEW', 'save', 'The service said this.'), 'The service said this.');
