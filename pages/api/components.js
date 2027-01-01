@@ -35,8 +35,10 @@ export default async function handler(req, res) {
         const changes = {}; FILES.forEach((f) => { if (req.body && Array.isArray(req.body[f])) changes[f] = req.body[f]; });
         try {
             // Shopify is only READ here, to refuse deleting rows of retired/draft/missing products
-            let statusLookup = null; try { statusLookup = await liveStatusLookup(process.env); } catch (e) { statusLookup = null; }
+            let statusLookup = null, lookupWhy = ''; try { statusLookup = await liveStatusLookup(process.env); } catch (e) { statusLookup = null; lookupWhy = String((e && e.message) || e).slice(0, 80); }
             const result = await saveFiles({ repo, pat, changes, baseShas, allowRemove, confirmDelete: confirmDelete === true, statusLookup, lockedKeys: [BERD_KEY] });
+            // a delete with no working Shopify status check is REFUSED by saveFiles (STATUS_UNKNOWN); say why in plain words
+            if (result.body && result.body.code === 'STATUS_UNKNOWN') result.body.error = 'Nothing was deleted: the live Shopify check that protects retired and draft products did not work' + (lookupWhy ? ' (' + lookupWhy + ')' : '') + '. Try again in a minute.';
             return res.status(result.status).json(result.body);
         } catch (e) {
             console.error(e);
