@@ -1,3 +1,4 @@
+import { SHOPIFY_API_VERSION } from '../../lib/shopify-api-version';
 import { createClient } from '@supabase/supabase-js';
 import { Resend } from 'resend';
 import fs from 'fs';
@@ -71,7 +72,7 @@ async function getShopifyToken() {
 // Writes variant metafields with GraphQL variables (no string building). Returns { ok, errors }.
 async function setVariantMetafields(adminToken, variantId, entries) {
   try {
-    const response = await fetch(`https://${process.env.SHOPIFY_SHOP_NAME}.myshopify.com/admin/api/2024-04/graphql.json`, {
+    const response = await fetch(`https://${process.env.SHOPIFY_SHOP_NAME}.myshopify.com/admin/api/${SHOPIFY_API_VERSION}/graphql.json`, {
       method: 'POST',
       headers: { 'X-Shopify-Access-Token': adminToken, 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -90,7 +91,7 @@ async function setVariantMetafields(adminToken, variantId, entries) {
 // tag 'freehub-follow' (lib/freehub-follow.js): the hub's freehub list lives on the PRODUCT and, while Jerry moves it, on the VARIANTS (same name and format).
 // Reading and writing both is in lib/freehub-io.js and lib/freehub-lists.js; this is only the GraphQL caller they use.
 const hubGql = (adminToken) => async (query, variables) => {
-  const r = await fetch(`https://${process.env.SHOPIFY_SHOP_NAME}.myshopify.com/admin/api/2024-04/graphql.json`, {
+  const r = await fetch(`https://${process.env.SHOPIFY_SHOP_NAME}.myshopify.com/admin/api/${SHOPIFY_API_VERSION}/graphql.json`, {
     method: 'POST', headers: { 'X-Shopify-Access-Token': adminToken, 'Content-Type': 'application/json' }, body: JSON.stringify({ query, variables })
   });
   return r.json();
@@ -107,7 +108,7 @@ async function getShopifyVariant(adminToken, productId, variantId) {
     const productGid = `gid://shopify/Product/${productId}`;
 
     while (hasNext) {
-      const response = await fetch(`https://${process.env.SHOPIFY_SHOP_NAME}.myshopify.com/admin/api/2024-04/graphql.json`, {
+      const response = await fetch(`https://${process.env.SHOPIFY_SHOP_NAME}.myshopify.com/admin/api/${SHOPIFY_API_VERSION}/graphql.json`, {
         method: 'POST',
         headers: { 'X-Shopify-Access-Token': adminToken, 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -368,7 +369,7 @@ export default async function handler(req, res) {
 
           try {
             // 1. Fetch current options from Shopify Product via GraphQL
-            const shopifyProdResponse = await fetch(`https://${process.env.SHOPIFY_SHOP_NAME}.myshopify.com/admin/api/2024-04/graphql.json`, {
+            const shopifyProdResponse = await fetch(`https://${process.env.SHOPIFY_SHOP_NAME}.myshopify.com/admin/api/${SHOPIFY_API_VERSION}/graphql.json`, {
               method: 'POST',
               headers: { 'X-Shopify-Access-Token': adminToken, 'Content-Type': 'application/json' },
               body: JSON.stringify({
@@ -940,14 +941,14 @@ const currentBtiFlag = variant.btiMonitor ? (variant.btiMonitor.value === 'true'
           if (shouldPutPrice) {
              if (updatePayloadForPrice.metafields) {
                  const m = updatePayloadForPrice.metafields[0];
-                 await fetch(`https://${process.env.SHOPIFY_SHOP_NAME}.myshopify.com/admin/api/2024-04/graphql.json`, {
+                 await fetch(`https://${process.env.SHOPIFY_SHOP_NAME}.myshopify.com/admin/api/${SHOPIFY_API_VERSION}/graphql.json`, {
                      method: 'POST',
                      headers: { 'X-Shopify-Access-Token': adminToken, 'Content-Type': 'application/json' },
                      body: JSON.stringify({ query: `mutation { metafieldsSet(metafields: [{ownerId: "gid://shopify/ProductVariant/${rule.shopify_variant_id}", namespace: "${m.namespace}", key: "${m.key}", value: "${m.value}", type: "${m.type}"}]) { userErrors { message } } }` })
                  });
                  delete updatePayloadForPrice.metafields;
              }
-             await fetch(`https://${process.env.SHOPIFY_SHOP_NAME}.myshopify.com/admin/api/2024-04/variants/${rule.shopify_variant_id}.json`, {
+             await fetch(`https://${process.env.SHOPIFY_SHOP_NAME}.myshopify.com/admin/api/${SHOPIFY_API_VERSION}/variants/${rule.shopify_variant_id}.json`, {
                 method: 'PUT', headers: { 'X-Shopify-Access-Token': adminToken, 'Content-Type': 'application/json' },
                 body: JSON.stringify({ variant: updatePayloadForPrice })
              }).catch(e => console.error(e));
@@ -964,7 +965,7 @@ const currentBtiFlag = variant.btiMonitor ? (variant.btiMonitor.value === 'true'
               else if (autoApproveOos) autoApprovedItems.push({ product: productName, action: stockAction === 'deny' ? 'closed' : 'opened' });
           }
           if (stockWriteAllowed) {
-              await fetch(`https://${process.env.SHOPIFY_SHOP_NAME}.myshopify.com/admin/api/2024-04/variants/${rule.shopify_variant_id}.json`, {
+              await fetch(`https://${process.env.SHOPIFY_SHOP_NAME}.myshopify.com/admin/api/${SHOPIFY_API_VERSION}/variants/${rule.shopify_variant_id}.json`, {
                 method: 'PUT', headers: { 'X-Shopify-Access-Token': adminToken, 'Content-Type': 'application/json' },
                 body: JSON.stringify({ variant: { id: rule.shopify_variant_id, inventory_policy: stockAction } })
               });
@@ -1097,7 +1098,7 @@ const currentBtiFlag = variant.btiMonitor ? (variant.btiMonitor.value === 'true'
       if (hasTag(rule, 'baseline')) { baselineItems.push({ product: productOfTitle(rule.title), action: 'would close (not on the vendor page)' }); continue; }
       if (!flipLimiter.tryFlip(vendorKey)) continue;
       try {
-        await fetch(`https://${process.env.SHOPIFY_SHOP_NAME}.myshopify.com/admin/api/2024-04/variants/${rule.shopify_variant_id}.json`, {
+        await fetch(`https://${process.env.SHOPIFY_SHOP_NAME}.myshopify.com/admin/api/${SHOPIFY_API_VERSION}/variants/${rule.shopify_variant_id}.json`, {
           method: 'PUT', headers: { 'X-Shopify-Access-Token': adminToken, 'Content-Type': 'application/json' },
           body: JSON.stringify({ variant: { id: rule.shopify_variant_id, inventory_policy: 'deny' } })
         });

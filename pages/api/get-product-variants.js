@@ -1,3 +1,4 @@
+import { SHOPIFY_API_VERSION } from '../../lib/shopify-api-version';
 async function getShopifyToken() {
   const response = await fetch(`https://${process.env.SHOPIFY_SHOP_NAME}.myshopify.com/admin/oauth/access_token`, {
     method: 'POST',
@@ -24,7 +25,7 @@ export default async function handler(req, res) {
 
   try {
     const adminToken = await getShopifyToken();
-    const shopifyUrl = `https://${process.env.SHOPIFY_SHOP_NAME}.myshopify.com/admin/api/2024-04/graphql.json`;
+    const shopifyUrl = `https://${process.env.SHOPIFY_SHOP_NAME}.myshopify.com/admin/api/${SHOPIFY_API_VERSION}/graphql.json`;
     
     // Convert short ID to GID if needed
     const gid = productId.startsWith('gid://') ? productId : `gid://shopify/Product/${productId}`;

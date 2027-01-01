@@ -1,3 +1,4 @@
+import { SHOPIFY_API_VERSION } from '../../lib/shopify-api-version';
 import { createClient } from '@supabase/supabase-js';
 import { mergeBtiNumber } from '../../lib/bti-number';
 
@@ -41,7 +42,7 @@ async function fetchAllVariants(adminToken, productId, initialConnection) {
   let cursor = initialConnection.edges[initialConnection.edges.length - 1]?.cursor;
 
   while (hasNext && cursor) {
-    const response = await fetch(`https://${process.env.SHOPIFY_SHOP_NAME}.myshopify.com/admin/api/2024-04/graphql.json`, {
+    const response = await fetch(`https://${process.env.SHOPIFY_SHOP_NAME}.myshopify.com/admin/api/${SHOPIFY_API_VERSION}/graphql.json`, {
       method: 'POST',
       headers: { 'X-Shopify-Access-Token': adminToken, 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -111,7 +112,7 @@ export default async function handler(req, res) {
 
     while (hasNextPage) {
       const queryArg = productIdFilter ? `id:${productIdFilter}` : `status:active`;
-      const response = await fetch(`https://${process.env.SHOPIFY_SHOP_NAME}.myshopify.com/admin/api/2024-04/graphql.json`, {
+      const response = await fetch(`https://${process.env.SHOPIFY_SHOP_NAME}.myshopify.com/admin/api/${SHOPIFY_API_VERSION}/graphql.json`, {
         method: 'POST',
         headers: { 'X-Shopify-Access-Token': adminToken, 'Content-Type': 'application/json' },
         body: JSON.stringify({

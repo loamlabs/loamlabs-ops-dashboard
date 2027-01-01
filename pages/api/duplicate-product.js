@@ -1,3 +1,4 @@
+import { SHOPIFY_API_VERSION } from '../../lib/shopify-api-version';
 // No Supabase needed here, only Shopify GraphQL
 import { clearCopyIdentifiers, SKU_NOTE } from '../../lib/clone-clear-sku';
 
@@ -18,7 +19,7 @@ async function getShopifyToken() {
 }
 
 async function shopifyQuery(query, variables = {}, token) {
-  const res = await fetch(`https://${SHOPIFY_DOMAIN}/admin/api/2024-01/graphql.json`, {
+  const res = await fetch(`https://${SHOPIFY_DOMAIN}/admin/api/${SHOPIFY_API_VERSION}/graphql.json`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Shopify-Access-Token': token },
     body: JSON.stringify({ query, variables })

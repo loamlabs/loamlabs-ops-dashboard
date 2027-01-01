@@ -1,3 +1,4 @@
+import { SHOPIFY_API_VERSION } from '../../lib/shopify-api-version';
 import { createClient } from '@supabase/supabase-js';
 import { Resend } from 'resend';
 import { createSupabaseStore } from '../../lib/currency-pricing-store';
@@ -28,7 +29,7 @@ export default async function handler(req, res) {
         if (okCron && !okDash && action !== 'check') return res.status(403).json({ error: 'The scheduled job may only run the check.' });
         await store.get('config');   // finds out whether the table exists
         if (store.missingTable) return res.status(409).json({ error: 'The storage table does not exist yet. Run CURRENCY_PRICING_TABLE.sql once in Supabase (SQL Editor).' });
-        const gql = makeGql(fetch, process.env.SHOPIFY_SHOP_NAME, await getShopifyToken(fetch, process.env), '2025-01');
+        const gql = makeGql(fetch, process.env.SHOPIFY_SHOP_NAME, await getShopifyToken(fetch, process.env), SHOPIFY_API_VERSION);
         const productId = String(body.productId || '');
         let out;
         if (action === 'add') out = await addProduct({ store, gql, input: body.input, now });
