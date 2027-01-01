@@ -1,6 +1,7 @@
 import { SHOPIFY_API_VERSION } from '../../lib/shopify-api-version';
 import { createClient } from '@supabase/supabase-js';
 import { mergeBtiNumber } from '../../lib/bti-number';
+import { splitImportBatch } from '../../lib/import-keep-rules';
 
 // Initialize Supabase only if credentials exist
 const supabaseUrl = process.env.SUPABASE_URL;
@@ -273,8 +274,16 @@ export default async function handler(req, res) {
           }
           variantBatch.forEach(r => { r.bti_part_number = mergeBtiNumber(r.bti_part_number, storedNumbers.get(String(r.shopify_variant_id))); });
 
-          const { error: upsertError } = await supabase.from('watcher_rules').upsert(variantBatch, { onConflict: 'shopify_variant_id', ignoreDuplicates: false });
-          if (upsertError) throw upsertError;
+          // A rule that exists keeps its title, options and tags (they drive the Watcher); only new variants get a full row (lib/import-keep-rules.js)
+          const { fresh, refresh } = splitImportBatch(variantBatch, new Set(storedNumbers.keys()));
+          if (fresh.length > 0) {
+            const { error: upsertError } = await supabase.from('watcher_rules').upsert(fresh, { onConflict: 'shopify_variant_id', ignoreDuplicates: true });
+            if (upsertError) throw upsertError;
+          }
+          for (let i = 0; i < refresh.length; i += 20) {
+            const results = await Promise.all(refresh.slice(i, i + 20).map(r => Object.keys(r.fields).length ? supabase.from('watcher_rules').update(r.fields).eq('shopify_variant_id', r.shopify_variant_id) : { error: null }));
+            const failed = results.find(x => x.error); if (failed) throw failed.error;
+          }
           importedTotal += variantBatch.length;
         }
       }
