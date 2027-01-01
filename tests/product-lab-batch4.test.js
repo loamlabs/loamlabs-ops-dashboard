@@ -157,11 +157,11 @@ test('the route and window: the checkbox option, the status note, the notice, an
   assert.ok(route.includes('copyAddons') && route.includes('copyMetafields(') && route.includes('describeResult('));
   assert.ok(route.indexOf('copyError = String') < route.indexOf('await clearCopyIdentifiers'), 'a copy error does not skip the SKU clearing');
   const i = read('pages/index.js');
-  assert.ok(i.includes('Also copy the add-on links') && i.includes('data-testid="copy-addons"') && i.includes('copyAddons: false') && i.includes('DUPLICATE_SKIP_NOTES.map') && i.includes('{STATUS_NOTE}'));
+  assert.ok(i.includes('Also copy the add-on links') && i.includes('data-testid="copy-addons"') && i.includes('copyAddons: false') && i.includes('DUPLICATE_SKIP_NOTES.map') && i.includes(': STATUS_NOTE}'));
   assert.ok(i.includes('data-testid="dup-notice"') && i.includes('data.warn'));
   assert.equal(D.STATUS_NOTE, 'A copy starts without BTI sync; set the part number before it sells.');
   assert.ok(D.DUPLICATE_SKIP_NOTES[0].startsWith('BTI part number, BTI sync and stock-guard fields are never copied'));
-  assert.ok(i.includes("status: 'ACTIVE'"), 'default status unchanged');
+  assert.ok(!i.includes("status: 'ACTIVE'"), 'no ACTIVE default left in the window (see the batch 5 draft test)');
 });
 
 /* ---------- 3. the dead Create button ---------- */
