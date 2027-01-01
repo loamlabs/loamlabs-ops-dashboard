@@ -1,7 +1,7 @@
 import { SHOPIFY_API_VERSION } from '../../lib/shopify-api-version';
 // No Supabase needed here, only Shopify GraphQL
 import { clearCopyIdentifiers, SKU_NOTE } from '../../lib/clone-clear-sku';
-import { copyMetafields, describeResult } from '../../lib/duplicate-copy';
+import { copyMetafields, describeResult, DEFAULT_STATUS } from '../../lib/duplicate-copy';
 
 const SHOPIFY_DOMAIN = `${process.env.SHOPIFY_SHOP_NAME}.myshopify.com`;
 
@@ -56,7 +56,7 @@ export default async function handler(req, res) {
       productId, 
       newTitle: newTitle || "Cloned Hub - " + productId,
       includeImages: includeMedia ?? true,
-      newStatus: status || 'ACTIVE'
+      newStatus: status || DEFAULT_STATUS
     }, SHOPIFY_TOKEN);
 
     console.log('[DUPLICATE_DEBUG] Shopify Raw Response:', JSON.stringify(dupRes, null, 2));

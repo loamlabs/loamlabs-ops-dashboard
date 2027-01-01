@@ -6,7 +6,7 @@ import { RefreshCcw, RefreshCw, Search, Package, ShieldCheck, ShieldAlert, Plus,
 import { findLegacyKeys } from '../lib/components-keys';
 import { resolveTab } from '../lib/shop-health';
 import { buildRegistry, addDefinedField, GROUP_ORDER, GROUP_LABELS } from '../lib/metafield-panel';
-import { DUPLICATE_SKIP_NOTES, STATUS_NOTE } from '../lib/duplicate-copy';
+import { DUPLICATE_SKIP_NOTES, STATUS_NOTE, DRAFT_NOTE, DEFAULT_STATUS } from '../lib/duplicate-copy';
 import { fieldId as metaFieldId, buildRequests as buildMetaRequests } from '../lib/meta-edit';
 import { hydrateRows, rowIdOf } from '../lib/component-rows';
 import { proposeLinksForProduct } from '../lib/link-variants';
@@ -110,7 +110,7 @@ export default function OpsDashboard() {
     newTitle: '', 
     includeMedia: true, 
     includeInventory: true, 
-    status: 'ACTIVE', 
+    status: DEFAULT_STATUS, 
     copyAddons: false 
   });
   const [labCategory, setLabCategory] = useState('all');
@@ -2026,7 +2026,7 @@ return { isValid: missing.length === 0, missingFields: missing };
 
   const openDupModal = (product) => {
     setDupSourceProduct(product);
-    setDupOptions({ newTitle: `${product.title.split('(')[0].trim()} (CLONE)`, includeMedia: true, includeInventory: true, status: 'ACTIVE', copyAddons: false });
+    setDupOptions({ newTitle: `${product.title.split('(')[0].trim()} (CLONE)`, includeMedia: true, includeInventory: true, status: DEFAULT_STATUS, copyAddons: false });
     setShowDupModal(true);
   };
 
@@ -2982,7 +2982,7 @@ return { isValid: missing.length === 0, missingFields: missing };
                         <option value="DRAFT">DRAFT</option>
                         <option value="ARCHIVED">ARCHIVED</option>
                       </select>
-                      <p className="text-[9px] text-amber-700 font-bold mt-2" data-testid="status-note">{STATUS_NOTE}</p>
+                      <p className="text-[9px] text-amber-700 font-bold mt-2" data-testid="status-note">{dupOptions.status === 'DRAFT' ? DRAFT_NOTE : STATUS_NOTE}</p>
                     </div>
                     <div className="flex flex-col justify-center gap-3 pt-4">
                        <label className="flex items-center gap-3 cursor-pointer group">
