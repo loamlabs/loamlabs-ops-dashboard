@@ -3,6 +3,7 @@ import { RefreshCcw, AlertTriangle, Download } from 'lucide-react';
 import AmazonSales from './BooksAmazonSales';
 import FilingCheck from './BooksFilingCheck';
 import Income from './BooksIncome';
+import VendorCheck from './BooksVendorCheck';
 import { YearPnl, Attorney, YearPack, Completeness } from './BooksYearEnd';
 import { Statements, Review, BankLines, Spending, FiledLines } from './BooksBank';
 import { AmazonPage, EquipmentPage, PaidOutsidePage } from './BooksAmazon';
@@ -18,7 +19,7 @@ const btn = 'px-4 py-2 rounded-xl font-black uppercase italic text-[10px] border
 const th = 'px-1.5 py-2 text-[10px] leading-tight font-black uppercase text-zinc-500 text-right align-bottom';
 const td = 'px-1.5 py-1.5 text-xs text-right tabular-nums whitespace-nowrap';
 const tdWrap = 'px-1.5 py-1.5 text-xs text-left align-top';   // free text (jurisdictions, reasons) may wrap
-const SUBS = [['sales', 'Sales and Margin'], ['queue', 'No cost / check'], ['tax', 'Sales tax'], ['types', 'Report types'], ['stm', 'Statements'], ['review', 'Review'], ['filed', 'All filed lines'], ['bank', 'Bank lines'], ['spend', 'Spending'], ['filing', 'Filing check'], ['yearpnl', 'Year 2026'], ['attorney', 'For my attorney'], ['pack', 'Year-end pack'], ['amazon', 'Amazon'], ['amzs', 'Amazon sales'], ['equip', 'Equipment'], ['paidout', 'Paid outside'], ['tests', 'Left out']];
+const SUBS = [['sales', 'Sales and Margin'], ['queue', 'No cost / check'], ['tax', 'Sales tax'], ['types', 'Report types'], ['stm', 'Statements'], ['review', 'Review'], ['filed', 'All filed lines'], ['bank', 'Bank lines'], ['spend', 'Spending'], ['filing', 'Filing check'], ['yearpnl', 'Year 2026'], ['attorney', 'For my attorney'], ['pack', 'Year-end pack'], ['vendor', 'Vendor check'], ['amazon', 'Amazon'], ['amzs', 'Amazon sales'], ['equip', 'Equipment'], ['paidout', 'Paid outside'], ['tests', 'Left out']];
 
 export default function Books({ getAuth }) {
   const [sub, setSub] = useState('sales');
@@ -91,6 +92,7 @@ export default function Books({ getAuth }) {
       {sub === 'spend' && <Spending call={call} download={download} tick={tick} setNote={setNote} />}
       {sub === 'yearpnl' && <YearPnl call={call} download={download} tick={tick} setNote={setNote} />}
       {sub === 'attorney' && <Attorney call={call} download={download} tick={tick} setNote={setNote} />}
+      {sub === 'vendor' && <VendorCheck call={call} download={download} tick={tick} setNote={setNote} />}
       {sub === 'pack' && <YearPack call={call} download={download} tick={tick} setNote={setNote} />}
       {sub === 'filing' && <FilingCheck call={call} download={download} tick={tick} setNote={setNote} onChange={() => setTick((t) => t + 1)} />}
       {sub === 'amzs' && <AmazonSales call={call} download={download} tick={tick} setNote={setNote} onChange={() => setTick((t) => t + 1)} />}
