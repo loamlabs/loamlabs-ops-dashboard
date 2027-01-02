@@ -113,3 +113,55 @@ test('D: payments on a card paid from an outside account are not listed as unpai
   assert.ok(find(runChecks({ lines: [lone] }), 'D', lone.id));
   assert.ok(!find(runChecks({ lines: [lone], outsideCards: ['3007'] }), 'D', lone.id));
 });
+
+test('check I: answers from the database, by direction and amount; only lines not yet filed that way; Apply all applies the sure ones after one confirm', async () => {
+  const bank = createMemoryBankStore({ seed: false });
+  const cat = (n) => bank.categoryId(n);
+  const mk = (id, description, amount, flag, category, extra = {}) => ({ id, posted_date: '2026-06-0' + id, account_last4: '3007', description, amount: String(amount), vendor: '', category_id: category ? cat(category) : null, flag, status: flag === 'review' ? 'review' : 'confirmed', note: null, rule_id: null, ...extra });
+  bank.lines.push(
+    mk(1, 'MAKERCO BIKES LLC', -500, 'personal', 'Personal (not business)'),                 // out, wrong
+    mk(2, 'MAKERCO BIKES LLC', -300, 'cost_of_goods', 'Purchases for resale / cost of goods'),   // out, already right
+    mk(3, 'MAKERCO BIKES LLC', 100, 'personal', 'Personal (not business)'),                 // exactly 100 in: service income
+    mk(4, 'MAKERCO BIKES LLC', 250.5, 'service_income', 'Gross receipts'),                    // other amount in: refund of a purchase
+    mk(5, 'SHIPCO*123 800', -12, 'personal', 'Personal (not business)'),
+    mk(6, 'SHIPCO*777 800', -9, 'business', 'Shipping and postage'),                          // already right
+    mk(7, 'MARKETPLACE ORDER X9', -80, 'review', null),
+    mk(8, 'MARKETPLACE CREDIT', 80, 'amazon_payout', null),
+    mk(9, 'UNRELATED SHOP', -7, 'personal', 'Personal (not business)'));
+  bank.nextLine = 10;
+  const filing = { s: { filing_known: [
+    { check: 'I', pattern: 'MAKERCO', dir: 'out', flag: 'cost_of_goods', vendor: 'Makerco', label: 'maker is business' },
+    { check: 'I', pattern: 'MAKERCO', dir: 'in', amount: 100, flag: 'service_income', label: 'warranty credit' },
+    { check: 'I', pattern: 'MAKERCO', dir: 'in', flag: 'cost_of_goods', label: 'refund of a purchase' },
+    { check: 'I', pattern: '^SHIPCO\\*', dir: 'out', flag: 'business', category: 'Shipping and postage', label: 'shipping' },
+    { check: 'I', pattern: 'MARKETPLACE ORDER X9', dir: 'out', amount: -80, flag: 'business', category: 'Supplies', line_note: 'check items when invoice is loaded', label: 'order is business' },
+    { check: 'I', pattern: 'MARKETPLACE CREDIT', dir: 'in', amount: 80, flag: 'business', category: 'Supplies', confidence: 'ask', label: 'refund of that order?' }] }, async getSetting(k, d) { return k in this.s ? this.s[k] : d; }, async setSetting(k, v) { this.s[k] = v; } };
+  const g = await filingGet({ view: 'filing_check', query: {}, bank, filing });
+  const ids = g.json.findings.I.flatMap((f) => f.ids).sort((a, b) => a - b);
+  assert.deepEqual(ids, [1, 3, 4, 5, 7, 8]);              // 2 and 6 are already filed as described; 9 is not covered
+  assert.equal(g.json.counts.I.n, 6);
+  // the confirm step changes nothing
+  const pre = await filingPost({ action: 'filing_apply_check', body: { check: 'I' }, bank, filing, now: new Date() });
+  assert.equal(pre.json.needsConfirm, true); assert.equal(pre.json.count, 5); assert.equal(pre.json.skippedAsk, 1); assert.equal(pre.json.cents, 50000 + 10000 + 25050 + 1200 + 8000);
+  assert.equal(bank.lines[0].flag, 'personal');
+  const go = await filingPost({ action: 'filing_apply_check', body: { check: 'I', confirm: true }, bank, filing, now: new Date() });
+  assert.equal(go.status, 200); assert.equal(go.json.done, 5);
+  const by = (id) => bank.lines.find((l) => l.id === id);
+  assert.equal(by(1).flag, 'cost_of_goods'); assert.equal(by(1).vendor, 'Makerco');
+  assert.equal(by(3).flag, 'service_income'); assert.equal(by(3).category_id, cat('Gross receipts'));
+  assert.equal(by(4).flag, 'cost_of_goods');
+  assert.equal(by(5).flag, 'business'); assert.equal(by(5).category_id, cat('Shipping and postage'));
+  assert.equal(by(7).flag, 'business'); assert.equal(by(7).note, 'check items when invoice is loaded'); assert.equal(by(7).category_id, cat('Supplies'));
+  assert.equal(by(8).flag, 'amazon_payout');             // the "ask" one is not applied by Apply all
+  assert.equal(by(2).flag, 'cost_of_goods'); assert.equal(by(9).flag, 'personal');
+  assert.ok(bank.auditRows.some((a) => a.action === 'filing_apply_check')); assert.ok(bank.auditRows.filter((a) => a.action === 'edit_bank_line').length >= 5);
+  // it is now empty except the ask one; a per-line Apply still works for it
+  const g2 = await filingGet({ view: 'filing_check', query: {}, bank, filing }); assert.equal(g2.json.counts.I.n, 1);
+  const one = await filingPost({ action: 'filing_apply', body: { key: g2.json.findings.I[0].key }, bank, filing, now: new Date() }); assert.equal(one.status, 200); assert.equal(by(8).flag, 'business');
+});
+test('check I: with no answers in the database it lists nothing', async () => {
+  const bank = createMemoryBankStore({ seed: false });
+  bank.lines.push({ id: 1, posted_date: '2026-06-01', account_last4: '3007', description: 'ANYTHING', amount: '-5', vendor: '', category_id: null, flag: 'personal', status: 'confirmed', note: null, rule_id: null }); bank.nextLine = 2;
+  const filing = { s: {}, async getSetting(k, d) { return k in this.s ? this.s[k] : d; }, async setSetting() {} };
+  const g = await filingGet({ view: 'filing_check', query: {}, bank, filing }); assert.equal(g.json.counts.I.n, 0);
+});
