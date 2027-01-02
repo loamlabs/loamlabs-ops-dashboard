@@ -5,9 +5,9 @@
 -- 3. rules can be limited to money out or money in
 -- 4. starting rules for the New York sales tax department (checking account, money out = payment, money in = refund)
 alter table public.books_bank_lines drop constraint if exists books_bank_lines_flag_check;
-alter table public.books_bank_lines add constraint books_bank_lines_flag_check check (flag in ('business','cost_of_goods','personal','owner_transfer','card_payment','payout','sales_tax_payment','sales_tax_refund','review'));
+alter table public.books_bank_lines add constraint books_bank_lines_flag_check check (flag in ('business','cost_of_goods','personal','owner_transfer','card_payment','payout','sales_tax_payment','sales_tax_refund','amazon_payout','review'));
 alter table public.books_vendor_rules drop constraint if exists books_vendor_rules_flag_check;
-alter table public.books_vendor_rules add constraint books_vendor_rules_flag_check check (flag in ('business','personal','owner_transfer','card_payment','payout','sales_tax_payment','sales_tax_refund','review'));
+alter table public.books_vendor_rules add constraint books_vendor_rules_flag_check check (flag in ('business','personal','owner_transfer','card_payment','payout','sales_tax_payment','sales_tax_refund','amazon_payout','review'));
 alter table public.books_bank_lines add column if not exists tax_payment_id bigint;
 alter table public.books_vendor_rules add column if not exists direction text;
 alter table public.books_vendor_rules drop constraint if exists books_vendor_rules_direction_check;
