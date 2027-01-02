@@ -299,6 +299,10 @@ export function Spending({ call, download, tick, setNote }) {
       </div>
       <Table title="Expenses by Schedule C category (business lines only)" rows={s.expenses} total={s.expensesTotal} />
       <Table title="Cost of goods purchases (shown apart from expenses)" rows={s.cogs} total={s.cogsTotal} />
+      {v.amazon && (v.amazon.expenses.length > 0 || v.amazon.cogs.length > 0) && (<>
+        <Table title="From Amazon invoices: business expenses (counted once, in the month of the order)" rows={v.amazon.expenses} total={v.amazon.expensesTotal} />
+        <Table title="From Amazon invoices: cost of goods" rows={v.amazon.cogs} total={v.amazon.cogsTotal} />
+        <div className="text-[11px] text-zinc-500 -mt-4 mb-6">These come from the invoices on the Amazon page, not from a statement. A statement line that is linked to an invoice is left out of the tables above ({v.linkedExcluded} line{v.linkedExcluded === 1 ? '' : 's'} this year), so nothing is counted twice. Personal items, equipment and items still to decide are never here.</div></>)}
       <div className="text-[11px] text-zinc-500 mb-6">Spending is shown as a positive number; a refund or credit reduces it. Owner transfers, payments between your own cards and Shopify payouts are not here (see Bank lines, Moves). Lines still in Review are not counted until they are filed.</div>
       <h3 className="text-sm font-black uppercase text-zinc-700 mb-2">Checking deposits from Shopify by month{v.payouts.shopifyRead ? ' next to the payouts Shopify reports' : ''}</h3>
       <div className="overflow-x-auto bg-white rounded-2xl border-2 border-zinc-200 mb-2"><table className="w-full"><thead><tr><th className={th + ' text-left'}>Month</th><th className={th}>Deposited in checking</th>{v.payouts.shopifyRead && <th className={th}>Shopify payouts</th>}{v.payouts.shopifyRead && <th className={th}>Difference</th>}</tr></thead>
