@@ -45,6 +45,7 @@ function fakeStore(init = {}) {
         async upsertPayouts(rows) { s.payouts = rows; },
         async loadRange(from, to) { return { orders: Object.values(s.orders).filter((o) => o.order_date >= from && o.order_date <= to), lines: Object.values(s.lines).filter((l) => l.order_date >= from && l.order_date <= to), taxes: s.taxes.filter((t) => t.order_date >= from && t.order_date <= to), refunds: Object.values(s.refunds).filter((r) => r.refund_date >= from && r.refund_date <= to) }; },
         async loadPayments() { return s.payments || []; },
+        async loadCostLines() { return Object.values(s.lines).filter((l) => !l.excluded); },
         async loadQueueLines() { return Object.values(s.lines).filter((l) => !l.excluded && (['missing', 'estimated_margin'].includes(l.cost_source) || l.needs_check)); },
         async loadReportTypes() { return { rules: s.rt || [], missing: false }; },
         async loadExcludedOrders() { return Object.values(s.orders).filter((o) => o.test_order || o.cancelled || o.excluded_reason); },
@@ -305,7 +306,7 @@ test('handler: tax payments are validated, saved and audited; CSV exports exist 
     assert.equal((await handle({ method: 'POST', body: { action: 'add_tax_payment', paidDate: '2027-03-20', period: '2027-Q1', amount: '0' }, headers: h, env, store })).status, 400);
     const good = await handle({ method: 'POST', body: { action: 'add_tax_payment', paidDate: '2027-03-20', period: '2027-Q1', amount: '5.00' }, headers: h, env, store });
     assert.equal(good.status, 200); assert.equal(store.auditRows.at(-1).action, 'add_tax_payment');
-    for (const [q, head] of [[{ view: 'sales', year: '2027', csv: 'monthly' }, 'month,orders,gross_sales'], [{ view: 'sales', year: '2027', csv: 'types' }, 'product_type,units'], [{ view: 'sales', year: '2027', csv: 'lines' }, 'order,date,product'], [{ view: 'sales', year: '2027', csv: 'orders' }, 'order,date,status'], [{ view: 'queue', csv: '1' }, 'product,vendor'], [{ view: 'tax', year: '2027', csv: '1' }, 'month,jurisdiction'], [{ view: 'tests', csv: '1' }, 'order,date,total,why_left_out']]) {
+    for (const [q, head] of [[{ view: 'sales', year: '2027', csv: 'monthly' }, 'month,orders,gross_sales'], [{ view: 'sales', year: '2027', csv: 'types' }, 'product_type,units'], [{ view: 'sales', year: '2027', csv: 'lines' }, 'order,date,product'], [{ view: 'sales', year: '2027', csv: 'orders' }, 'order,date,status'], [{ view: 'queue', csv: '1' }, 'group_id,product,vendor,choice'], [{ view: 'tax', year: '2027', csv: '1' }, 'month,jurisdiction'], [{ view: 'tests', csv: '1' }, 'order,date,total,why_left_out']]) {
         const r = await handle({ method: 'GET', query: q, headers: h, env, store, now: NOW });
         assert.equal(r.status, 200, JSON.stringify(q)); assert.ok(r.csv.startsWith(head), JSON.stringify(q) + ' -> ' + r.csv.slice(0, 40)); assert.ok(r.filename.endsWith('.csv'));
     }
