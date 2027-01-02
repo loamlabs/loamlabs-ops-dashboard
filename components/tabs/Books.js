@@ -8,8 +8,10 @@ const numMoney = (s) => cents(Math.round(Number(s || 0) * 100));
 const when = (iso) => (iso ? new Date(iso).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }).replace(' AM', ' am').replace(' PM', ' pm') : 'never');
 const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const btn = 'px-4 py-2 rounded-xl font-black uppercase italic text-[10px] border transition-all disabled:opacity-40';
-const th = 'px-3 py-2 text-[10px] font-black uppercase text-zinc-500 text-right whitespace-nowrap';
-const td = 'px-3 py-2 text-sm text-right tabular-nums whitespace-nowrap';
+// Tables use the whole width: tight cell padding, 12px numbers that never wrap, header text that may wrap onto two lines. Only a window under about 1100px gets a scroll bar.
+const th = 'px-1.5 py-2 text-[10px] leading-tight font-black uppercase text-zinc-500 text-right align-bottom';
+const td = 'px-1.5 py-1.5 text-xs text-right tabular-nums whitespace-nowrap';
+const tdWrap = 'px-1.5 py-1.5 text-xs text-left align-top';   // free text (jurisdictions, reasons) may wrap
 const SUBS = [['sales', 'Sales and Margin'], ['queue', 'No cost / check'], ['tax', 'Sales tax'], ['tests', 'Left out']];
 
 export default function Books({ getAuth }) {
@@ -55,7 +57,7 @@ export default function Books({ getAuth }) {
   const st = status && status.state ? status.state : {};
   const missing = st.missingScopes || [];
   return (
-    <div className="max-w-6xl">
+    <div className="w-full">
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <h2 className="text-2xl font-black uppercase italic text-zinc-900 mr-4">Books</h2>
         {SUBS.map(([k, label]) => <button key={k} onClick={() => setSub(k)} className={`${btn} ${sub === k ? 'bg-zinc-900 text-white border-zinc-900' : 'bg-white text-zinc-700 border-zinc-300'}`}>{label}</button>)}
@@ -111,10 +113,10 @@ function Sales({ call, download, tick, setNote }) {
                 <td className={td + ' text-left font-black'}>{label}</td>
                 {cols.map((c) => <td key={c[0]} className={td}>{cell(r, c)}</td>)}
                 <td className={td}>{r.marginPct === null ? '-' : r.marginPct + '%'}</td>
-                <td className={td + (r.estLines ? ' text-amber-700 font-bold' : '')}>{r.estLines ? `${r.estLines} lines (${cents(r.estSales)})` : '-'}</td>
+                <td className={tdWrap + ' text-right tabular-nums' + (r.estLines ? ' text-amber-700 font-bold' : '')}>{r.estLines ? <>{r.estLines} lines<br />{cents(r.estSales)}</> : '-'}</td>
               </tr>
             ))}
-            <tr className="border-t-2 border-zinc-300 bg-zinc-50 font-black"><td className={td + ' text-left'}>{year} total</td>{cols.map((c) => <td key={c[0]} className={td}>{cell(T, c)}</td>)}<td className={td}>{T.marginPct === null ? '-' : T.marginPct + '%'}</td><td className={td}>{T.estLines ? `${T.estLines} lines (${cents(T.estSales)})` : '-'}</td></tr>
+            <tr className="border-t-2 border-zinc-300 bg-zinc-50 font-black"><td className={td + ' text-left'}>{year} total</td>{cols.map((c) => <td key={c[0]} className={td}>{cell(T, c)}</td>)}<td className={td}>{T.marginPct === null ? '-' : T.marginPct + '%'}</td><td className={tdWrap + ' text-right tabular-nums'}>{T.estLines ? <>{T.estLines} lines<br />{cents(T.estSales)}</> : '-'}</td></tr>
           </tbody>
         </table>
       </div>
@@ -209,7 +211,7 @@ function Tax({ call, download, tick, setNote }) {
             {v.ledger.rows.length === 0 && <tr><td colSpan={8} className="p-4 text-sm text-zinc-400 font-bold">No tax rows for {year} yet.</td></tr>}
             {v.ledger.rows.map((r) => (
               <tr key={r.month} className="border-t border-zinc-100 align-top"><td className={td + ' text-left font-black'}>{r.month}</td><td className={td}>{cents(r.taxableSales)}</td>
-                <td className={td + ' text-left text-[11px]'}>{r.jurisdictions.map((j) => <div key={j.jurisdiction + j.collectedBy} className={j.collectedBy === 'loamlabs' ? '' : 'text-zinc-400'}>{j.jurisdiction}: {cents(j.amount)}{j.collectedBy === 'loamlabs' ? '' : ' (Shopify handles)'}</div>)}</td>
+                <td className={tdWrap + ' text-[11px]'}>{r.jurisdictions.map((j) => <div key={j.jurisdiction + j.collectedBy} className={j.collectedBy === 'loamlabs' ? '' : 'text-zinc-400'}>{j.jurisdiction}: {cents(j.amount)}{j.collectedBy === 'loamlabs' ? '' : ' (Shopify handles)'}</div>)}</td>
                 <td className={td}>{cents(r.collected)}</td><td className={td}>{cents(r.refundedNy)}</td><td className={td}>{cents(r.paid)}</td><td className={td + ' font-bold'}>{cents(r.owedToDate)}</td><td className={td + ' text-zinc-500'}>{cents(r.withheld)}</td></tr>))}
           </tbody></table>
       </div>
@@ -235,7 +237,7 @@ function Tests({ call, download, tick }) {
     <div>
       <div className="mb-3 flex items-center gap-3"><div className="text-sm text-zinc-700">These orders are left out of every total. Test orders (discount code "test", order numbers #1457 to #1460, tag "test") and cancelled or voided orders. A cancelled order where you kept some money is counted for the amount kept and shown here too.</div><DownloadBtn onClick={() => download('view=tests&csv=1')} /></div>
       <div className="overflow-x-auto bg-white rounded-2xl border-2 border-zinc-200"><table className="w-full"><thead><tr><th className={th + ' text-left'}>Order</th><th className={th}>Date</th><th className={th}>Total</th><th className={th + ' text-left'}>Why it is left out</th></tr></thead>
-        <tbody>{v.orders.length === 0 && <tr><td colSpan={4} className="p-4 text-sm text-zinc-400 font-bold">None.</td></tr>}{v.orders.map((o) => <tr key={o.order} className="border-t border-zinc-100"><td className={td + ' text-left'}>{o.order}</td><td className={td}>{o.date}</td><td className={td}>{numMoney(o.total)}</td><td className={td + ' text-left'}>{o.why}{o.counted ? ' (this order is in the totals for the amount kept)' : ''}</td></tr>)}</tbody></table></div>
+        <tbody>{v.orders.length === 0 && <tr><td colSpan={4} className="p-4 text-sm text-zinc-400 font-bold">None.</td></tr>}{v.orders.map((o) => <tr key={o.order} className="border-t border-zinc-100"><td className={td + ' text-left'}>{o.order}</td><td className={td}>{o.date}</td><td className={td}>{numMoney(o.total)}</td><td className={tdWrap}>{o.why}{o.counted ? ' (this order is in the totals for the amount kept)' : ''}</td></tr>)}</tbody></table></div>
     </div>
   );
 }
