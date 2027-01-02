@@ -19,6 +19,8 @@ export default function AmazonSales({ call, download, tick, setNote, onChange })
   const [busy, setBusy] = useState(false);
   const [costs, setCosts] = useState({});
   const input = useRef(null);
+  const [marg, setMarg] = useState('');
+  const saveMargin = async () => { const { ok, data } = await call('', { action: 'amzs_set_margin', value: marg }); setNote(ok ? { kind: 'ok', text: `Amazon margin set to ${data.pct}%. ${data.recosted} lines re-estimated.` } : { kind: 'bad', text: data.error }); setMarg(''); await load(); };
   const load = async () => { const { ok, data } = await call(`view=amzs_overview&year=${year}`); if (ok) setV(data); else setNote({ kind: 'bad', text: data.error || 'Could not load.' }); };
   useEffect(() => { setV(null); load(); }, [year, tick]); // eslint-disable-line
 
@@ -54,6 +56,7 @@ export default function AmazonSales({ call, download, tick, setNote, onChange })
         <button disabled={busy} onClick={matchSkus} className={`${btn} bg-white text-zinc-700 border-zinc-300`}>Look up SKUs in Shopify</button>
         <DL onClick={() => download(`view=amzs_lines&year=${year}&csv=1`)} />
       </div>
+      <div className="flex flex-wrap items-center gap-2 mb-3 text-[12px] text-zinc-600">Amazon fallback margin: <b>{v.margin.pct}%</b> {v.margin.own ? '' : '(same as the Shopify fallback margin)'} <input value={marg} onChange={(e) => setMarg(e.target.value)} placeholder={String(v.margin.pct)} className={field + ' w-16 text-right'} /> %<button disabled={!marg} onClick={saveMargin} className={`${btn} bg-white text-zinc-700 border-zinc-300`}>Save margin</button> Cost of an Amazon sale = sales price x (1 - margin), marked estimated, unless a rule or a real Shopify cost exists.</div>
       <div className="text-[11px] text-zinc-500 mb-3">In Seller Central: Reports, Payments, Date Range Reports, Transaction view, download the CSV (one month at a time is safest). The file is read here and not kept; only the order number, date, SKU, title, quantity and amounts are stored, never the buyer.</div>
 
       {previews.map((p) => (
@@ -89,10 +92,10 @@ export default function AmazonSales({ call, download, tick, setNote, onChange })
         {R.unmatchedDeposits.length === 0 && <tr><td colSpan={3} className="p-3 text-xs text-zinc-400 font-bold">None.</td></tr>}
         {R.unmatchedDeposits.map((d) => <tr key={d.id} className="border-t border-zinc-100"><td className={td + ' text-left'}>{d.description}</td><td className={td}>{d.date}</td><td className={td}>{cents(d.cents)}</td></tr>)}</tbody></table></div>
 
-      <div className="flex items-center gap-2"><h3 className={h3}>No cost / check, by SKU</h3><DL onClick={() => download(`view=amzs_overview&year=${year}&csv=skus`)} /></div>
-      <div className={box}><table className="w-full"><thead><tr><th className={th + ' text-left'}>SKU</th><th className={th + ' text-left'}>Title</th><th className={th}>Lines</th><th className={th}>Units</th><th className={th}>Sales</th><th className={th + ' text-left'}>Why</th><th className={th}>Unit cost</th><th className={th}></th></tr></thead><tbody>
-        {v.skus.length === 0 && <tr><td colSpan={8} className="p-3 text-xs text-zinc-400 font-bold">Every Amazon line has a real cost.</td></tr>}
-        {v.skus.map((s) => <tr key={(s.sku || '') + s.title} className="border-t border-zinc-100"><td className={td + ' text-left'}>{s.sku || '(none)'}</td><td className={td + ' text-left'}>{s.title.slice(0, 50)}</td><td className={td}>{s.lines}</td><td className={td}>{s.units}</td><td className={td}>{cents(s.sales)}</td><td className={td + ' text-left'}>{s.reason}</td><td className={td}>{s.sku && <input value={costs[s.sku] || ''} onChange={(e) => setCosts({ ...costs, [s.sku]: e.target.value })} className={field + ' w-20 text-right'} />}</td><td className={td}>{s.sku && <button disabled={!costs[s.sku]} onClick={() => setCost(s)} className={`${btn} bg-white text-zinc-700 border-zinc-300`}>Save</button>}</td></tr>)}</tbody></table></div>
+      <div className="flex items-center gap-2"><h3 className={h3}>Estimated cost, by SKU ({v.skus.length} SKUs, {cents(v.skus.reduce((a, x) => a + x.estimatedCost, 0))} estimated cost)</h3><DL onClick={() => download(`view=amzs_overview&year=${year}&csv=skus`)} /></div>
+      <div className={box}><table className="w-full"><thead><tr><th className={th + ' text-left'}>SKU</th><th className={th + ' text-left'}>Title</th><th className={th}>Lines</th><th className={th}>Units</th><th className={th}>Sales</th><th className={th + ' text-left'}>Why</th><th className={th}>Estimated cost</th><th className={th}>Real unit cost</th><th className={th}></th></tr></thead><tbody>
+        {v.skus.length === 0 && <tr><td colSpan={9} className="p-3 text-xs text-zinc-400 font-bold">No estimated lines.</td></tr>}
+        {v.skus.map((s) => <tr key={(s.sku || '') + s.title} className="border-t border-zinc-100"><td className={td + ' text-left'}>{s.sku || '(none)'}</td><td className={td + ' text-left'}>{s.title.slice(0, 50)}</td><td className={td}>{s.lines}</td><td className={td}>{s.units}</td><td className={td}>{cents(s.sales)}</td><td className={td + ' text-left'}>{s.reason}</td><td className={td}>{cents(s.estimatedCost)}</td><td className={td}>{s.sku && <input value={costs[s.sku] || ''} onChange={(e) => setCosts({ ...costs, [s.sku]: e.target.value })} className={field + ' w-20 text-right'} />}</td><td className={td}>{s.sku && <button disabled={!costs[s.sku]} onClick={() => setCost(s)} className={`${btn} bg-white text-zinc-700 border-zinc-300`}>Save</button>}</td></tr>)}</tbody></table></div>
 
       {v.scheduleC && <>
         <h3 className={h3}>Year-end lines (Schedule C) for the accountant</h3>

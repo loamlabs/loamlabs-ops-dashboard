@@ -167,3 +167,25 @@ test('handler: preview then save through the API, PDF refused, csv export, nothi
   assert.equal(deps[0].flag, 'amazon_payout');
   assert.equal(await amzsGet({ view: 'nope', query: {}, amz, now: new Date() }), null);
 });
+
+test('Amazon margin: own setting (default follows Shopify), cost = price x (1 - margin), flagged estimated, never in No cost / check', async () => {
+  const st = await mk();
+  assert.equal(await st.amzMargin(), 30);
+  st.settings.fallback_margin_pct = 40; assert.equal(await st.amzMargin(), 40);
+  const out = await amzsPost({ action: 'amzs_set_margin', body: { value: '25' }, amz: st, now: new Date() });
+  assert.equal(out.status, 200); assert.equal(st.settings.amz_fallback_margin_pct, 25);
+  assert.equal((await amzsPost({ action: 'amzs_set_margin', body: { value: '120' }, amz: st })).status, 400);
+  const a = st.lines.find((l) => l.sku === 'SKU-A' && l.kind === 'sale');
+  assert.equal(a.cost_source, 'estimated_margin'); assert.equal(a.cost_frozen_at, null);
+  assert.equal(Number(a.unit_cost_at_sale), 15);          // 2 units for $40.00: $20.00 each, 75% cost
+  const M = E.buildMonthly({ lines: st.lines, year: 2026 }); assert.equal(M.totals.estLines, 2);
+  const o = await amzsGet({ view: 'amzs_overview', query: { year: '2026' }, amz: st, now: new Date() });
+  assert.equal(o.json.margin.pct, 25); assert.equal(o.json.skus.length, 2);
+  // a real Shopify cost wins after the lookup, others stay estimated
+  const map = { 'SKU-A': { found: true, variantId: 1, productId: 2, handle: 'a', vendor: 'V', productType: 'T', title: 'A', costMills: 80000 } };
+  await E.recost({ store: st, skuMap: map, rules: [], fallbackMarginPct: 25, now: new Date() });
+  assert.equal(st.lines.find((l) => l.sku === 'SKU-A' && l.kind === 'sale').cost_source, 'shopify_backfill');
+  assert.equal(st.lines.find((l) => l.sku === 'SKU-B').cost_source, 'estimated_margin');
+  // nothing here touches the Shopify cost queue: the Amazon lines live in their own table
+  assert.ok(!st.lines.some((l) => l.cost_source === 'missing'));
+});
