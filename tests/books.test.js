@@ -439,3 +439,21 @@ test('payouts: the Payments account permission is required too, and the error sa
     const bad = await S.readPayouts(async () => { throw new Error('Shopify: [{"message":"Access denied for shopifyPaymentsAccount field. Required access: the `read_shopify_payments` or the `read_shopify_payments_accounts` access scope.","locations":[]}]'); });
     assert.equal(bad.ok, false); assert.match(bad.error, /read_shopify_payments_accounts/);
 });
+
+// ---------- job 1c: layout ----------
+test('Books layout: full width, tight wrapping headers, numbers that never wrap, scroll only when a narrow window needs it', () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'components', 'tabs', 'Books.js'), 'utf8');
+    assert.ok(!/max-w-(6xl|5xl|4xl|3xl)/.test(src), 'the page must not be capped in width');
+    assert.ok(/<div className="w-full">/.test(src));
+    const th = src.match(/const th = '([^']+)'/)[1], td = src.match(/const td = '([^']+)'/)[1], tdWrap = src.match(/const tdWrap = '([^']+)'/)[1];
+    assert.ok(!/whitespace-nowrap/.test(th), 'headers may wrap onto two lines');
+    assert.ok(/text-right/.test(th) && /text-right/.test(td) && /tabular-nums/.test(td));
+    assert.ok(/whitespace-nowrap/.test(td), 'no wrapping inside numbers');
+    assert.ok(/text-xs/.test(td) && /px-1\.5/.test(td) && /px-1\.5/.test(th));
+    assert.ok(!/whitespace-nowrap/.test(tdWrap), 'free text may wrap');
+    const tables = src.match(/<table className="w-full">/g) || [];
+    const wrappers = src.match(/overflow-x-auto/g) || [];
+    assert.ok(tables.length >= 5 && wrappers.length >= tables.length, 'every table sits in a wrapper that scrolls only when it must');
+    for (const col of ['Orders', 'Gross sales', 'Discounts', 'Returns', 'Net sales', 'Shipping charged', 'Tax collected (not revenue)', 'Revenue', 'Cost of items sold', 'Gross profit']) assert.ok(src.includes(col), col);
+    assert.ok(src.includes('>Margin<') && src.includes('>Estimated costs<'));
+});
