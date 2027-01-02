@@ -27,6 +27,7 @@ const OrderSheet = dynamic(() => import('../components/tabs/OrderSheet'), { ssr:
 const QueuedApprovals = dynamic(() => import('../components/QueuedApprovals'), { ssr: false });
 const CurrencyPricing = dynamic(() => import('../components/tabs/CurrencyPricing'), { ssr: false, loading: TabLoading });
 const Social = dynamic(() => import('../components/tabs/Social'), { ssr: false, loading: TabLoading });
+const Books = dynamic(() => import('../components/tabs/Books'), { ssr: false, loading: TabLoading });   // opened by a click only; reads the books_ tables when opened
 const OwnOrders = dynamic(() => import('../components/tabs/OwnOrders'), { ssr: false, loading: TabLoading });   // opened by a click only; reads orders and builds when opened
 const HubSound = dynamic(() => import('../components/tabs/HubSound'), { ssr: false, loading: TabLoading });   // opened by a click only; never loaded in the background (its list read goes to GitHub and Shopify)
 // "background code": the same files again, requested once after the dashboard opened. import() only downloads the code; nothing is mounted, so no tab runs and no data is read.
@@ -2606,6 +2607,7 @@ return { isValid: missing.length === 0, missingFields: missing };
           <SidebarLink icon={<RefreshCcw size={18}/>} label="BTI Sync" active={activeTab === 'bti_sync'} onClick={() => setActiveTab('bti_sync')} />
           <SidebarLink icon={<Package size={18}/>} label="Own-component orders" active={activeTab === 'own_orders'} onClick={() => setActiveTab('own_orders')} />
           <SidebarLink icon={<DollarSign size={18}/>} label="Currency Pricing" active={activeTab === 'currency_pricing'} onClick={() => setActiveTab('currency_pricing')} />
+          <SidebarLink icon={<BarChart size={18}/>} label="Books" active={activeTab === 'books'} onClick={() => setActiveTab('books')} />
           <SidebarLink 
             icon={<Beaker size={18}/>} 
             label="Product Lab" 
@@ -2689,6 +2691,8 @@ return { isValid: missing.length === 0, missingFields: missing };
           <AdminModule {...{ setAdminTab, adminTab, metafieldRegistry, setMetafieldRegistry, removeMetafield, addNewMetafield, visibleVendorNames, vendorLogos, ImageIcon, handleLogoUpdate, savingLogo }} />
         ) : resolveTab(activeTab) === 'shop_health' ? (
           <ShopHealth getAuth={() => password || localStorage.getItem('loam_ops_auth')} rules={rules} />
+        ) : activeTab === 'books' ? (
+          <Books getAuth={() => password || localStorage.getItem('loam_ops_auth')} />
         ) : activeTab === 'currency_pricing' ? (
           <CurrencyPricing getAuth={() => password || localStorage.getItem('loam_ops_auth')} />
         ) : activeTab === 'own_orders' ? (

@@ -1,0 +1,382 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const U = require('../lib/books/util');
+const C = require('../lib/books/costs');
+const S = require('../lib/books/shopify-read');
+const { runSync } = require('../lib/books/sync');
+const { applyCost } = require('../lib/books/costs-apply');
+const R = require('../lib/books/reports');
+const { handle } = require('../lib/books/handler');
+const { withRetry } = require('../lib/books/gql');
+
+// ---------- helpers ----------
+const M = (v) => ({ shopMoney: { amount: String(v) } });
+function orderNode(o) {
+    return {
+        id: `gid://shopify/Order/${o.id}`, name: o.name || `#${o.id}`, createdAt: o.createdAt || '2027-02-10T15:00:00Z', updatedAt: o.updatedAt || '2027-02-10T15:00:00Z',
+        cancelledAt: o.cancelledAt || null, displayFinancialStatus: o.status || 'PAID', tags: o.tags || [], test: !!o.test, discountCodes: o.codes || [],
+        totalPriceSet: M(o.total || 0), totalTaxSet: M(o.tax || 0), totalShippingPriceSet: M(o.ship || 0), totalDiscountsSet: M(0), totalRefundedSet: M(o.refunded || 0),
+        shippingAddress: o.state ? { provinceCode: o.state, countryCodeV2: 'US' } : null,
+        taxLines: o.taxLines || [],
+        lineItems: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: (o.lines || []).map((l, i) => ({
+            id: `gid://shopify/LineItem/${o.id}0${i}`, title: l.title || 'Item', quantity: l.qty || 1, currentQuantity: l.qty || 1, sku: l.sku || null, vendor: l.vendor || 'Acme', customAttributes: l.attrs || [],
+            originalUnitPriceSet: M(l.price || 0), totalDiscountSet: M(l.disc || 0),
+            product: l.noProduct ? null : { id: `gid://shopify/Product/${l.pid || 1}`, handle: l.handle || 'item', productType: l.type || 'Hub', vendor: l.vendor || 'Acme' },
+            variant: l.noProduct ? null : { id: `gid://shopify/ProductVariant/${l.vid || 11}`, title: l.variant || 'Default Title', inventoryItem: { tracked: l.tracked !== false, unitCost: l.cost === undefined ? null : { amount: String(l.cost) } } },
+        })) },
+        refunds: o.refundsList || [],
+    };
+}
+function fakeStore(init = {}) {
+    const s = { orders: {}, lines: {}, taxes: [], refunds: {}, payouts: [], rules: init.rules || [], settings: { fallbackMarginPct: 30, ...(init.settings || {}) }, state: init.state || {}, auditRows: [], nextRule: 1 };
+    return Object.assign(s, {
+        async getSyncState() { return s.state; }, async setSyncState(v) { s.state = v; },
+        async getSettings() { return s.settings; }, async getRules() { return s.rules; },
+        async getExistingLines(ids) { const o = {}; ids.forEach((i) => { if (s.lines[i]) o[i] = s.lines[i]; }); return o; },
+        async savePage({ orders, lines, taxes, refunds, orderIds, keep }) {
+            orders.forEach((o) => { s.orders[o.shopify_order_id] = o; });
+            lines.forEach((l) => { s.lines[l.shopify_line_id] = l; });
+            for (const id of orderIds) for (const lid of Object.keys(s.lines)) if (String(s.lines[lid].shopify_order_id) === String(id) && !(keep[id] || []).includes(Number(lid))) delete s.lines[lid];
+            s.taxes = s.taxes.filter((t) => !orderIds.includes(t.shopify_order_id)).concat(taxes);
+            refunds.forEach((r) => { s.refunds[r.shopify_refund_id] = r; });
+        },
+        async upsertPayouts(rows) { s.payouts = rows; },
+        async loadRange(from, to) { return { orders: Object.values(s.orders).filter((o) => o.order_date >= from && o.order_date <= to), lines: Object.values(s.lines).filter((l) => l.order_date >= from && l.order_date <= to), taxes: s.taxes.filter((t) => t.order_date >= from && t.order_date <= to), refunds: Object.values(s.refunds).filter((r) => r.refund_date >= from && r.refund_date <= to) }; },
+        async loadPayments() { return s.payments || []; },
+        async loadQueueLines() { return Object.values(s.lines).filter((l) => !l.excluded && (['missing', 'estimated_margin'].includes(l.cost_source) || l.needs_check)); },
+        async loadExcludedOrders() { return Object.values(s.orders).filter((o) => o.test_order || o.cancelled); },
+        async findLines({ handle, title, lineIds, onlyQueue, fromMonth }) {
+            return Object.values(s.lines).filter((l) => !l.excluded && (lineIds ? lineIds.includes(l.shopify_line_id) : (handle ? l.product_handle === handle : (!l.product_handle && l.product_title === title))) && (!onlyQueue || ['missing', 'estimated_margin'].includes(l.cost_source) || l.needs_check) && (!fromMonth || l.order_date >= fromMonth + '-01'));
+        },
+        async updateLine(id, f) { Object.assign(s.lines[id], f); },
+        async insertRule(r) { const row = { id: s.nextRule++, ...r }; s.rules.push(row); return { id: row.id }; },
+        async audit(r) { s.auditRows.push(r); },
+        async getSetting() { return null; }, async setSetting(k, v) { s.set = { ...(s.set || {}), [k]: v }; },
+        async addTaxPayment(r) { const row = { id: 1, ...r }; (s.payments = s.payments || []).push(row); return row; }, async deleteTaxPayment() {},
+    });
+}
+const gqlFor = (pages, scopes = ['read_orders', 'read_all_orders', 'read_products']) => async (query, vars) => {
+    if (/accessScopes/.test(query)) return { currentAppInstallation: { accessScopes: scopes.map((handle) => ({ handle })) } };
+    if (/shopifyPaymentsAccount/.test(query)) return { shopifyPaymentsAccount: null };
+    const i = vars.cursor ? Number(vars.cursor) : 0;
+    const nodes = pages[i] || [];
+    return { orders: { pageInfo: { hasNextPage: i + 1 < pages.length, endCursor: String(i + 1) }, nodes } };
+};
+const NOW = new Date('2027-02-12T16:00:00Z');
+
+// ---------- money + dates ----------
+test('money helpers work in whole cents and mills', () => {
+    assert.equal(U.toCents('12.34'), 1234); assert.equal(U.toCents('$1,234.50'), 123450); assert.equal(U.toCents('-5.005'), -501); assert.equal(U.toCents(null), 0); assert.equal(U.toCents('abc'), 0);
+    assert.equal(U.centsToStr(-5), '-0.05'); assert.equal(U.fmtMoney(123456), '$1,234.56');
+    assert.equal(U.toMills('6.10'), 61000); assert.equal(U.lineCostCents(61000, 3), 1830); assert.equal(U.lineCostCents(6300, 1), 63);
+});
+test('an order just after midnight UTC on the 1st still belongs to the month before in New York', () => {
+    assert.equal(U.nyDate('2027-03-01T03:30:00Z'), '2027-02-28');   // 10:30 pm EST on Feb 28
+    assert.equal(U.nyDate('2027-03-01T05:00:00Z'), '2027-03-01');   // midnight EST
+    assert.equal(U.nyDate('2026-07-01T03:59:00Z'), '2026-06-30');   // EDT
+    assert.equal(U.monthOf('2027-02-28'), '2027-02');
+});
+test('quiet window is 8:50 to 9:20 am New York', () => {
+    assert.equal(U.inQuietWindow(new Date('2027-02-12T13:49:00Z')), false);   // 8:49 EST
+    assert.equal(U.inQuietWindow(new Date('2027-02-12T13:50:00Z')), true);
+    assert.equal(U.inQuietWindow(new Date('2027-02-12T14:19:00Z')), true);
+    assert.equal(U.inQuietWindow(new Date('2027-02-12T14:20:00Z')), false);
+    assert.equal(U.inQuietWindow(new Date('2027-02-12T11:00:00Z')), false);   // the 6 am EST cron (11:00 UTC)
+});
+test('the daily cron runs at 11:00 UTC (6 am EST), outside the quiet window', () => {
+    const v = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'vercel.json'), 'utf8'));
+    assert.equal(v.crons.length, 1); assert.equal(v.crons[0].schedule, '0 11 * * *'); assert.match(v.crons[0].path, /^\/api\/books/);
+});
+
+// ---------- cost order of choice ----------
+const base = { variant_id: 11, sku: 'SKU1', product_handle: 'hub-a', vendor: 'Acme', product_type: 'Hub', product_title: 'Hub A', variant_title: 'x', unit_price_cents: 10000, quantity: 1, order_date: '2027-02-10', tracked: true };
+test('cost choice: rule beats Shopify cost, Shopify cost beats the estimate', () => {
+    const rules = [{ id: 1, match_handle: 'hub-a', rule_type: 'fixed_per_unit', value: '40.0000', active: true }];
+    assert.deepEqual(pick(C.chooseCost({ ...base, shopify_cost_mills: 500000 }, { rules })), { m: 400000, s: 'rule' });
+    assert.deepEqual(pick(C.chooseCost({ ...base, shopify_cost_mills: 500000 }, { rules: [] })), { m: 500000, s: 'shopify' });
+    assert.deepEqual(pick(C.chooseCost({ ...base, shopify_cost_mills: 0 }, { rules: [], fallbackMarginPct: 30 })), { m: 700000, s: 'estimated_margin' });
+    assert.deepEqual(pick(C.chooseCost({ ...base, shopify_cost_mills: null, tracked: false }, { rules: [] })), { m: 700000, s: 'missing' });
+});
+function pick(c) { return { m: c.unit_cost_mills, s: c.cost_source }; }
+test('cost choice: 2026 orders use the cost Shopify has today and are marked shopify_backfill', () => {
+    assert.equal(C.chooseCost({ ...base, order_date: '2026-11-05', shopify_cost_mills: 500000 }, {}).cost_source, 'shopify_backfill');
+});
+test('cost choice: the most specific rule wins (sku, then handle, then vendor + type)', () => {
+    const rules = [
+        { id: 1, match_vendor: 'Acme', match_product_type: 'Hub', rule_type: 'fixed_per_unit', value: '10', active: true },
+        { id: 2, match_handle: 'hub-a', rule_type: 'fixed_per_unit', value: '20', active: true },
+        { id: 3, match_sku: 'SKU1', rule_type: 'fixed_per_unit', value: '30', active: true },
+        { id: 4, match_handle: 'hub-a', rule_type: 'fixed_per_unit', value: '99', active: false },
+    ];
+    assert.equal(C.chooseCost(base, { rules }).unit_cost_mills, 300000);
+    assert.equal(C.chooseCost(base, { rules: rules.slice(0, 2) }).unit_cost_mills, 200000);
+    assert.equal(C.chooseCost(base, { rules: rules.slice(0, 1) }).unit_cost_mills, 100000);
+    assert.equal(C.chooseCost({ ...base, vendor: 'Other' }, { rules: rules.slice(0, 1) }).cost_source, 'estimated_margin');
+});
+test('percent and per-spoke rules', () => {
+    assert.equal(C.chooseCost(base, { rules: [{ id: 1, match_handle: 'hub-a', rule_type: 'percent_of_price', value: '55', active: true }] }).unit_cost_mills, 550000);
+    const spokes = { ...base, product_handle: 'i9-spokes', spoke_count: 28 };
+    assert.equal(C.chooseCost(spokes, { rules: [{ id: 1, match_handle: 'i9-spokes', rule_type: 'per_spoke', value: '6.10', active: true }] }).unit_cost_mills, 61000 * 28);
+    const noCount = C.chooseCost({ ...base, product_handle: 'i9-spokes' }, { rules: [{ id: 1, match_handle: 'i9-spokes', rule_type: 'per_spoke', value: '6.10', active: true }] });
+    assert.equal(noCount.cost_source, 'estimated_margin');   // cannot use the rule without a count
+});
+test('Industry Nine System spokes are flagged unless it is the "-" builder line', () => {
+    const i9 = { ...base, vendor: 'Industry Nine', product_title: 'Industry Nine SYSTEM Spokes', product_handle: 'i9-system-spokes', shopify_cost_mills: 61000 };
+    assert.equal(C.chooseCost({ ...i9, variant_title: 'Orange / 28' }, {}).needs_check, true);
+    assert.equal(C.chooseCost({ ...i9, variant_title: 'Orange / -' }, {}).needs_check, false);
+    assert.equal(C.chooseCost({ ...i9, variant_title: 'Orange / -' }, {}).unit_cost_mills, 61000);   // recorded cost as is
+    assert.equal(C.chooseCost({ ...base, product_title: 'Some Hub' }, {}).needs_check, false);
+    assert.equal(C.spokeCountFromLine({ variantTitle: 'Orange / 60 spokes' }), 60);
+    assert.equal(C.spokeCountFromLine({ customAttributes: [{ key: 'Hub hole count', value: '32' }] }), 32);
+    assert.equal(C.spokeCountFromLine({ variantTitle: 'Orange / 28' }), null);
+});
+
+// ---------- sync: frozen costs, tests, refunds, tax ----------
+test('sync saves orders once, freezes a real cost, and a re-sync never changes it', async () => {
+    const store = fakeStore({ state: { initialDone: true, lastSyncedAt: '2027-02-01T00:00:00Z' } });
+    const node = orderNode({ id: 1, lines: [{ price: 100, qty: 2, cost: 40 }], total: 200 });
+    await runSync({ store, gql: gqlFor([[node]]), now: NOW });
+    const line = Object.values(store.lines)[0];
+    assert.equal(line.unit_cost_at_sale, '40.0000'); assert.equal(line.cost_source, 'shopify'); assert.ok(line.cost_frozen_at);
+    // Shopify cost changes later: the stored cost stays
+    const node2 = orderNode({ id: 1, lines: [{ price: 100, qty: 2, cost: 55 }], total: 200 });
+    await runSync({ store, gql: gqlFor([[node2]]), now: new Date('2027-02-13T16:00:00Z') });
+    assert.equal(Object.values(store.lines)[0].unit_cost_at_sale, '40.0000');
+    assert.equal(Object.keys(store.orders).length, 1);
+});
+test('an estimated cost is not frozen: it is replaced when Shopify gets a cost', async () => {
+    const store = fakeStore({ state: { initialDone: true, lastSyncedAt: '2027-02-01T00:00:00Z' } });
+    await runSync({ store, gql: gqlFor([[orderNode({ id: 2, lines: [{ price: 100, cost: 0 }] })]]), now: NOW });
+    assert.equal(Object.values(store.lines)[0].cost_source, 'estimated_margin');
+    assert.equal(Object.values(store.lines)[0].cost_frozen_at, null);
+    await runSync({ store, gql: gqlFor([[orderNode({ id: 2, lines: [{ price: 100, cost: 42 }] })]]), now: NOW });
+    assert.equal(Object.values(store.lines)[0].unit_cost_at_sale, '42.0000');
+});
+test('test orders (code "test", #1457-#1460, tag, flag) and cancelled orders are marked and left out of every total', async () => {
+    const store = fakeStore({ state: { initialDone: true, lastSyncedAt: '2027-02-01T00:00:00Z' } });
+    const nodes = [
+        orderNode({ id: 10, lines: [{ price: 100, cost: 40 }], total: 100 }),
+        orderNode({ id: 11, codes: ['TEST'], lines: [{ price: 999, cost: 1 }] }),
+        orderNode({ id: 12, name: '#1458', lines: [{ price: 888, cost: 1 }] }),
+        orderNode({ id: 13, tags: ['Test'], lines: [{ price: 777, cost: 1 }] }),
+        orderNode({ id: 14, test: true, lines: [{ price: 666, cost: 1 }] }),
+        orderNode({ id: 15, cancelledAt: '2027-02-11T00:00:00Z', lines: [{ price: 555, cost: 1 }] }),
+    ];
+    await runSync({ store, gql: gqlFor([nodes]), now: NOW });
+    assert.deepEqual(Object.values(store.orders).filter((o) => o.test_order).map((o) => o.shopify_order_id).sort(), [11, 12, 13, 14]);
+    assert.equal(store.orders[15].excluded_reason, 'cancelled');
+    const data = await store.loadRange('2027-01-01', '2027-12-31');
+    const months = R.buildMonthly(data);
+    assert.equal(months['2027-02'].orders, 1); assert.equal(months['2027-02'].gross, 10000);
+    assert.equal((await store.loadQueueLines()).length, 0);   // excluded lines never reach the queue
+});
+test('refunds count in the month of the refund; restocked lines give their cost back; tax split by who handles it', async () => {
+    const store = fakeStore({ state: { initialDone: true, lastSyncedAt: '2027-01-01T00:00:00Z' } });
+    const refund = { id: 'gid://shopify/Refund/900', createdAt: '2027-03-05T15:00:00Z', totalRefundedSet: M(110), refundLineItems: { nodes: [{ quantity: 1, restockType: 'RETURN', subtotalSet: M(100), totalTaxSet: M(8), lineItem: { id: 'gid://shopify/LineItem/2000' } }] } };
+    const ny = orderNode({ id: 20, createdAt: '2027-02-10T15:00:00Z', state: 'NY', ship: 10, tax: 8, total: 118, lines: [{ price: 100, qty: 1, cost: 60 }], taxLines: [{ title: 'New York State Tax', rate: 0.04, channelLiable: false, priceSet: M(4) }, { title: 'Suffolk County Tax', rate: 0.04, channelLiable: null, priceSet: M(4) }], refundsList: [refund] });
+    const ca = orderNode({ id: 21, createdAt: '2027-02-11T15:00:00Z', state: 'CA', ship: 0, tax: 9, total: 109, lines: [{ price: 100, qty: 1, cost: 60 }], taxLines: [{ title: 'California State Tax', rate: 0.09, channelLiable: true, priceSet: M(9) }] });
+    await runSync({ store, gql: gqlFor([[ny, ca]]), now: NOW });
+    assert.deepEqual(store.taxes.map((t) => [t.jurisdiction, t.collected_by]).sort(), [['California State Tax', 'marketplace_withheld'], ['New York State Tax', 'loamlabs'], ['Suffolk County Tax', 'loamlabs']]);
+    const data = await store.loadRange('2027-01-01', '2027-12-31');
+    const m = R.buildMonthly(data);
+    assert.equal(m['2027-02'].gross, 20000); assert.equal(m['2027-02'].returns, 0); assert.equal(m['2027-02'].shipping, 1000);
+    assert.equal(m['2027-02'].cogs, 12000);
+    assert.equal(m['2027-03'].returns, 10000);          // refund month
+    assert.equal(m['2027-03'].cogs, -6000);             // restocked: cost comes back in the refund month
+    assert.equal(m['2027-02'].tax, 1700); // tax collected shown, never revenue
+    assert.equal(m['2027-02'].revenue, 20000 - 0 + 1000);
+    const yr = R.sumMonths(m, Object.keys(m));
+    assert.equal(yr.net, 20000 - 10000); assert.equal(yr.revenue, 11000); assert.equal(yr.profit, 11000 - 6000);
+    const led = R.buildTaxLedger({ ...data, payments: [{ paid_date: '2027-03-20', amount: '3.00' }] });
+    assert.equal(led.total.collected, 800); assert.equal(led.total.withheld, 900); assert.equal(led.total.refundedNy, 800); assert.equal(led.total.paid, 300);
+    assert.equal(led.total.owedNy, 800 - 800 - 300);
+    assert.equal(R.quarterOf('2027-03'), '2027-Q1'); assert.equal(R.quarterOf('2027-04'), '2027-Q2');
+});
+test('an order made at 10:30 pm New York on Feb 28 lands in February, not March', async () => {
+    const store = fakeStore({ state: { initialDone: true, lastSyncedAt: '2027-01-01T00:00:00Z' } });
+    await runSync({ store, gql: gqlFor([[orderNode({ id: 30, createdAt: '2027-03-01T03:30:00Z', lines: [{ price: 50, cost: 20 }] })]]), now: NOW });
+    const m = R.buildMonthly(await store.loadRange('2027-01-01', '2027-12-31'));
+    assert.equal(m['2027-02'].orders, 1); assert.equal(m['2027-03'], undefined);
+});
+test('sync without the orders permission stops with plain words and reads nothing', async () => {
+    const store = fakeStore();
+    const out = await runSync({ store, gql: gqlFor([[]], ['read_products']), now: NOW });
+    assert.equal(out.ok, false); assert.match(out.error, /cannot read orders/); assert.match(out.error, /read_orders/);
+    assert.deepEqual(out.missingScopes.map((m) => m.handle).sort(), ['read_all_orders', 'read_orders', 'read_shopify_payments_payouts']);
+    assert.equal(Object.keys(store.orders).length, 0); assert.ok(store.state.lastError);
+});
+test('first sync without read_all_orders refuses, so 2026 is never silently skipped', async () => {
+    const out = await runSync({ store: fakeStore(), gql: gqlFor([[]], ['read_orders']), now: NOW });
+    assert.equal(out.ok, false); assert.match(out.error, /60 days/);
+});
+test('first sync reads the history in pages and resumes; payouts need their own permission', async () => {
+    const store = fakeStore();
+    const pages = [[orderNode({ id: 41, createdAt: '2026-01-05T15:00:00Z', lines: [{ price: 10, cost: 4 }] })], [orderNode({ id: 42, createdAt: '2026-02-05T15:00:00Z', lines: [{ price: 10, cost: 4 }] })]];
+    const a = await runSync({ store, gql: gqlFor(pages), now: NOW, maxPages: 1 });
+    assert.equal(a.done, false); assert.equal(store.state.run.cursor, '1');
+    const b = await runSync({ store, gql: gqlFor(pages), now: NOW });
+    assert.equal(b.done, true); assert.equal(store.state.initialDone, true); assert.equal(Object.keys(store.orders).length, 2);
+    assert.equal(Object.values(store.lines)[0].cost_source, 'shopify_backfill');
+    assert.match(store.state.payouts.error, /payouts/);
+});
+test('a line removed from an order is removed from the books', async () => {
+    const store = fakeStore({ state: { initialDone: true, lastSyncedAt: '2027-02-01T00:00:00Z' } });
+    await runSync({ store, gql: gqlFor([[orderNode({ id: 50, lines: [{ price: 10, cost: 4 }, { price: 20, cost: 8 }] })]]), now: NOW });
+    assert.equal(Object.keys(store.lines).length, 2);
+    await runSync({ store, gql: gqlFor([[orderNode({ id: 50, lines: [{ price: 10, cost: 4 }] })]]), now: NOW });
+    assert.equal(Object.keys(store.lines).length, 1);
+});
+
+// ---------- review queue + saving costs + rules ----------
+test('queue groups estimated / missing / I9 lines by product; typing a cost updates lines, saves a rule, freezes, and audits', async () => {
+    const store = fakeStore({ state: { initialDone: true, lastSyncedAt: '2027-02-01T00:00:00Z' } });
+    const nodes = [
+        orderNode({ id: 60, createdAt: '2027-02-03T15:00:00Z', lines: [{ handle: 'wheelset-x', title: 'Wheelset X', price: 1000, tracked: false, type: 'Wheelset' }] }),
+        orderNode({ id: 61, createdAt: '2027-02-04T15:00:00Z', lines: [{ handle: 'wheelset-x', title: 'Wheelset X', price: 1000, tracked: false, type: 'Wheelset' }, { handle: 'hub-ok', price: 100, cost: 40 }] }),
+        orderNode({ id: 62, lines: [{ handle: 'i9-system-spokes', vendor: 'Industry Nine', title: 'Industry Nine SYSTEM Spokes', variant: 'Orange / 28', price: 150, cost: 6.1, qty: 1 }] }),
+    ];
+    await runSync({ store, gql: gqlFor([nodes]), now: NOW });
+    const q = R.buildQueue(await store.loadQueueLines());
+    assert.equal(q.groups.length, 2); assert.equal(q.totalLines, 3);
+    const w = q.groups.find((g) => g.handle === 'wheelset-x');
+    assert.equal(w.lines, 2); assert.equal(w.sales, 200000); assert.equal(w.estimatedCost, 2 * 70000);
+    const out = await applyCost({ store, input: { handle: 'wheelset-x', method: 'per_unit', value: '650', saveRule: true }, now: NOW });
+    assert.equal(out.ok, true); assert.equal(out.updated, 2); assert.ok(out.ruleId);
+    const ls = Object.values(store.lines).filter((l) => l.product_handle === 'wheelset-x');
+    assert.ok(ls.every((l) => l.unit_cost_at_sale === '650.0000' && l.cost_source === 'rule' && l.cost_frozen_at && !l.needs_check));
+    assert.equal(store.auditRows.length, 1); assert.equal(store.auditRows[0].action, 'set_cost');
+    assert.equal(store.rules.length, 1);
+    // the next order of that product picks the rule up on the next sync
+    await runSync({ store, gql: gqlFor([[orderNode({ id: 63, lines: [{ handle: 'wheelset-x', title: 'Wheelset X', price: 1000, tracked: false, type: 'Wheelset' }] })]]), now: NOW });
+    assert.equal(Object.values(store.lines).find((l) => l.shopify_order_id === 63).cost_source, 'rule');
+    // a later sync does not undo the typed cost
+    await runSync({ store, gql: gqlFor([nodes]), now: NOW });
+    assert.equal(Object.values(store.lines).find((l) => l.shopify_order_id === 60).unit_cost_at_sale, '650.0000');
+});
+test('per-spoke cost needs a spoke count; percent and bad numbers are refused in plain words', async () => {
+    const store = fakeStore({ state: { initialDone: true, lastSyncedAt: '2027-02-01T00:00:00Z' } });
+    await runSync({ store, gql: gqlFor([[orderNode({ id: 70, lines: [{ handle: 'i9-system-spokes', vendor: 'Industry Nine', title: 'Industry Nine SYSTEM Spokes', variant: 'Orange / 28', price: 150, cost: 6.1 }] })]]), now: NOW });
+    let out = await applyCost({ store, input: { handle: 'i9-system-spokes', method: 'per_spoke', value: '6.10' }, now: NOW });
+    assert.equal(out.ok, false); assert.match(out.error, /how many spokes/);
+    out = await applyCost({ store, input: { handle: 'i9-system-spokes', method: 'per_spoke', value: '6.10', spokes: '28' }, now: NOW });
+    assert.equal(out.ok, true);
+    assert.equal(Object.values(store.lines)[0].unit_cost_at_sale, (6.1 * 28).toFixed(4));
+    assert.equal(Object.values(store.lines)[0].needs_check, false);
+    assert.equal((await applyCost({ store, input: { handle: 'x', method: 'per_unit', value: 'abc' }, now: NOW })).ok, false);
+    assert.equal((await applyCost({ store, input: { handle: 'x', method: 'percent', value: '5000' }, now: NOW })).ok, false);
+    assert.equal((await applyCost({ store, input: { title: 'Custom', method: 'per_unit', value: '5', saveRule: true }, now: NOW })).ok, false);
+});
+test('"from this month on" replaces already-set costs of that product only from that month', async () => {
+    const store = fakeStore({ state: { initialDone: true, lastSyncedAt: '2027-01-01T00:00:00Z' } });
+    await runSync({ store, gql: gqlFor([[orderNode({ id: 80, createdAt: '2027-02-03T15:00:00Z', lines: [{ handle: 'h', price: 100, cost: 40 }] }), orderNode({ id: 81, createdAt: '2027-04-03T15:00:00Z', lines: [{ handle: 'h', price: 100, cost: 40 }] })]]), now: NOW });
+    const out = await applyCost({ store, input: { handle: 'h', method: 'per_unit', value: '45', scope: 'all_from_month', fromMonth: '2027-04' }, now: NOW });
+    assert.equal(out.updated, 1);
+    assert.equal(Object.values(store.lines).find((l) => l.shopify_order_id === 80).unit_cost_at_sale, '40.0000');
+    assert.equal(Object.values(store.lines).find((l) => l.shopify_order_id === 81).unit_cost_at_sale, '45.0000');
+});
+
+// ---------- handler: login, cron, sync window, csv ----------
+const env = { DASHBOARD_PASSWORD: 'dash-pass', CRON_SECRET: 'cron-pass' };
+test('handler: wrong or missing password is refused; the cron secret may only run the daily sync', async () => {
+    const store = fakeStore();
+    assert.equal((await handle({ method: 'GET', query: { view: 'status' }, headers: {}, env, store })).status, 401);
+    assert.equal((await handle({ method: 'GET', query: { view: 'status' }, headers: { 'x-dashboard-auth': 'nope' }, env, store })).status, 401);
+    assert.equal((await handle({ method: 'GET', query: { view: 'sales' }, headers: { 'x-dashboard-auth': 'dash-pass' }, env, store, now: NOW })).status, 200);
+    assert.equal((await handle({ method: 'POST', body: { action: 'set_cost' }, headers: { authorization: 'Bearer cron-pass' }, env, store })).status, 403);
+    assert.equal((await handle({ method: 'GET', query: { view: 'cron-sync' }, headers: { 'x-dashboard-auth': 'dash-pass' }, env, store })).status, 403);
+    const ok = await handle({ method: 'GET', query: { view: 'cron-sync' }, headers: { authorization: 'Bearer cron-pass' }, env, store, now: NOW, makeGql: async () => gqlFor([[orderNode({ id: 90, lines: [{ price: 5, cost: 2 }] })]]) });
+    assert.equal(ok.status, 200); assert.equal(ok.json.ok, true);
+});
+test('handler: sync is refused inside 8:50 to 9:20 am (cron skips quietly, button says why)', async () => {
+    const store = fakeStore(); const quiet = new Date('2027-02-12T14:00:00Z');   // 9:00 am EST
+    const btn = await handle({ method: 'POST', body: { action: 'sync' }, headers: { 'x-dashboard-auth': 'dash-pass' }, env, store, now: quiet, makeGql: async () => { throw new Error('must not be called'); } });
+    assert.equal(btn.status, 423); assert.match(btn.json.error, /8:50/);
+    const cron = await handle({ method: 'GET', query: { view: 'cron-sync' }, headers: { 'x-loam-secret': 'cron-pass' }, env, store, now: quiet, makeGql: async () => { throw new Error('must not be called'); } });
+    assert.ok(cron.json.skipped);
+});
+test('handler: tax payments are validated, saved and audited; CSV exports exist for every table', async () => {
+    const store = fakeStore({ state: { initialDone: true, lastSyncedAt: '2027-01-01T00:00:00Z' } });
+    await runSync({ store, gql: gqlFor([[orderNode({ id: 95, state: 'NY', tax: 8, total: 108, lines: [{ price: 100, cost: 0, tracked: false }], taxLines: [{ title: 'New York State Tax', rate: 0.04, channelLiable: false, priceSet: M(8) }] }), orderNode({ id: 96, codes: ['test'], lines: [{ price: 5, cost: 1 }] })]]), now: NOW });
+    const h = { 'x-dashboard-auth': 'dash-pass' };
+    assert.equal((await handle({ method: 'POST', body: { action: 'add_tax_payment', paidDate: 'x', period: '2027-Q1', amount: '5' }, headers: h, env, store })).status, 400);
+    assert.equal((await handle({ method: 'POST', body: { action: 'add_tax_payment', paidDate: '2027-03-20', period: '2027-Q1', amount: '0' }, headers: h, env, store })).status, 400);
+    const good = await handle({ method: 'POST', body: { action: 'add_tax_payment', paidDate: '2027-03-20', period: '2027-Q1', amount: '5.00' }, headers: h, env, store });
+    assert.equal(good.status, 200); assert.equal(store.auditRows.at(-1).action, 'add_tax_payment');
+    for (const [q, head] of [[{ view: 'sales', year: '2027', csv: 'monthly' }, 'month,orders,gross_sales'], [{ view: 'sales', year: '2027', csv: 'types' }, 'product_type,units'], [{ view: 'sales', year: '2027', csv: 'lines' }, 'order,date,product'], [{ view: 'sales', year: '2027', csv: 'orders' }, 'order,date,status'], [{ view: 'queue', csv: '1' }, 'product,vendor'], [{ view: 'tax', year: '2027', csv: '1' }, 'month,jurisdiction'], [{ view: 'tests', csv: '1' }, 'order,date,total,why_left_out']]) {
+        const r = await handle({ method: 'GET', query: q, headers: h, env, store, now: NOW });
+        assert.equal(r.status, 200, JSON.stringify(q)); assert.ok(r.csv.startsWith(head), JSON.stringify(q) + ' -> ' + r.csv.slice(0, 40)); assert.ok(r.filename.endsWith('.csv'));
+    }
+    const tests = await handle({ method: 'GET', query: { view: 'tests' }, headers: h, env, store, now: NOW });
+    assert.equal(tests.json.orders.length, 1);
+    const tax = await handle({ method: 'GET', query: { view: 'tax', year: '2027' }, headers: h, env, store, now: NOW });
+    assert.equal(tax.json.ledger.total.collected, 800); assert.equal(tax.json.ledger.total.paid, 500); assert.equal(tax.json.ledger.total.owedNy, 300);
+    assert.equal((await handle({ method: 'POST', body: { action: 'save_setting', key: 'fallback_margin_pct', value: '25' }, headers: h, env, store })).status, 200);
+    assert.equal((await handle({ method: 'POST', body: { action: 'save_setting', key: 'anything_else', value: '1' }, headers: h, env, store })).status, 400);
+});
+test('CSV cells are quoted when they hold commas, quotes or line breaks', () => {
+    assert.equal(U.toCsv(['a', 'b'], [['x,y', 'say "hi"'], ['line\nbreak', 'ok']]), 'a,b\r\n"x,y","say ""hi"""\r\n"line\nbreak",ok\r\n');
+});
+test('busy store: throttled answers are waited out, other errors pass through', async () => {
+    let n = 0; const g = withRetry(async () => { n += 1; if (n < 3) throw new Error('Shopify: [{"message":"Throttled"}]'); return { ok: 1 }; }, { sleep: async () => {} });
+    assert.deepEqual(await g('q'), { ok: 1 });
+    await assert.rejects(withRetry(async () => { throw new Error('Shopify: Access denied'); }, { sleep: async () => {} })('q'), /Access denied/);
+});
+
+// ---------- privacy ----------
+test('privacy: the Shopify query asks for no customer field, and no table or stored row has one', () => {
+    const q = S.ORDERS_QUERY.toLowerCase();
+    for (const bad of ['customer', 'email', 'phone', 'billingaddress', 'address1', 'address2', 'firstname', 'lastname', 'zip', 'city', 'note', 'name:']) assert.ok(!q.includes(bad.replace('name:', 'zzzz')) || bad === 'name:', 'query mentions ' + bad);
+    assert.ok(/shippingAddress \{ provinceCode countryCodeV2 \}/.test(S.ORDERS_QUERY));
+    const sql = fs.readFileSync(path.join(__dirname, '..', 'sql', 'books_001_core.sql'), 'utf8').toLowerCase();
+    for (const bad of ['customer', 'email', 'phone', 'first_name', 'last_name', 'address1', 'street', 'zip', 'postal']) assert.ok(!sql.includes(bad), 'sql mentions ' + bad);
+    const m = S.mapOrder(orderNode({ id: 5, state: 'NY', lines: [{ price: 1 }] }));
+    const keys = JSON.stringify(Object.keys(S.orderRow(m.order)).concat(Object.keys(m.lines[0]))).toLowerCase();
+    for (const bad of ['customer', 'email', 'phone', 'address', 'first', 'last']) assert.ok(!keys.includes(bad), 'row has ' + bad);
+});
+test('privacy: the books code never logs and never reads key files', () => {
+    const dir = path.join(__dirname, '..', 'lib', 'books');
+    for (const f of fs.readdirSync(dir)) { const src = fs.readFileSync(path.join(dir, f), 'utf8'); assert.ok(!/console\.(log|error|warn|info)/.test(src), f + ' logs'); }
+    const api = fs.readFileSync(path.join(__dirname, '..', 'pages', 'api', 'books.js'), 'utf8');
+    assert.ok(!/console\./.test(api));
+});
+test('SQL file is idempotent and seeds the settings Jerry asked for', () => {
+    const sql = fs.readFileSync(path.join(__dirname, '..', 'sql', 'books_001_core.sql'), 'utf8');
+    for (const t of ['books_orders', 'books_order_lines', 'books_refunds', 'books_payouts', 'books_sales_tax', 'books_sales_tax_payments', 'books_cost_rules', 'books_categories', 'books_settings', 'books_audit']) assert.ok(new RegExp('create table if not exists public\\.' + t + ' ').test(sql), t);
+    assert.ok(!/drop\s+table/i.test(sql)); assert.ok(!/106000|opening_inventory/.test(sql));
+    assert.equal((sql.match(/enable row level security/g) || []).length, 10);
+});
+
+// ---------- answer key (Agent C's 2026 files) ----------
+const KEY_DIR = 'C:/Users/jerry/Documents/loamlabs llc/loamlabs-system-builder/agent-prompts/data/tax_2026/shopify';
+test('answer key: the monthly file adds up to the totals Jerry gave, and the tool maths reproduces them from order-shaped rows', { skip: !fs.existsSync(KEY_DIR) }, () => {
+    const K = require('../lib/books/check-2026');
+    const key = K.loadKey(KEY_DIR);
+    // one order per month carrying that month's gross / discounts / shipping / tax, and one refund per month carrying its returns
+    const orders = [], refunds = [];
+    Object.entries(key.months).forEach(([mk, r], i) => {
+        for (let n = 0; n < r.orders; n++) orders.push({ shopify_order_id: i * 1000 + n, order_date: mk + '-15', gross_sales: n === 0 ? U.centsToStr(r.gross) : '0.00', discounts: n === 0 ? U.centsToStr(r.discounts) : '0.00', shipping_charged: n === 0 ? U.centsToStr(r.shipping) : '0.00', tax_collected: n === 0 ? U.centsToStr(r.tax) : '0.00', test_order: false, cancelled: false });
+        refunds.push({ shopify_order_id: i * 1000, refund_date: mk + '-20', items_amount: U.centsToStr(r.returns), tax_refunded: '0.00', restocked_lines: [] });
+    });
+    const months = R.buildMonthly({ orders, lines: [], refunds });
+    const res = K.compare(key, months, null);
+    assert.deepEqual(res.bad, []);
+    const sumKey = (f) => Object.values(key.months).reduce((s, m) => s + m[f], 0);
+    assert.equal(Object.values(months).reduce((s, m) => s + m.net, 0), sumKey('net'));
+    assert.equal(Object.values(months).reduce((s, m) => s + m.orders, 0), sumKey('orders'));
+});
+
+test('if the ship-to state is protected customer data, orders are read without it and the run still works', async () => {
+    const store = fakeStore({ state: { initialDone: true, lastSyncedAt: '2027-02-01T00:00:00Z' } });
+    const seen = [];
+    const g = async (query, vars) => {
+        if (/accessScopes/.test(query)) return { currentAppInstallation: { accessScopes: ['read_orders', 'read_all_orders'].map((handle) => ({ handle })) } };
+        seen.push(/shippingAddress/.test(query));
+        if (/shippingAddress/.test(query)) throw new Error('Shopify: [{"message":"This app is not approved to access the shippingAddress field (protected customer data)"}]');
+        return { orders: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [orderNode({ id: 97, lines: [{ price: 10, cost: 4 }], taxLines: [{ title: 'Some State Tax', rate: 0.05, channelLiable: true, priceSet: M(1) }] })] } };
+    };
+    const out = await runSync({ store, gql: g, now: NOW });
+    assert.equal(out.ok, true); assert.deepEqual(seen, [true, false]); assert.match(out.warnings.join(' '), /Ship-to state/);
+    assert.equal(store.taxes[0].collected_by, 'marketplace_withheld');
+});

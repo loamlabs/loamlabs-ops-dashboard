@@ -1,0 +1,5 @@
+{
+  "crons": [
+    { "path": "/api/books?view=cron-sync", "schedule": "0 11 * * *" }
+  ]
+}
