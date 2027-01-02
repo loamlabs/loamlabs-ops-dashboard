@@ -3,6 +3,7 @@ import { RefreshCcw, AlertTriangle, Download } from 'lucide-react';
 import AmazonSales from './BooksAmazonSales';
 import FilingCheck from './BooksFilingCheck';
 import Income from './BooksIncome';
+import { YearPnl, Attorney, YearPack, Completeness } from './BooksYearEnd';
 import { Statements, Review, BankLines, Spending, FiledLines } from './BooksBank';
 import { AmazonPage, EquipmentPage, PaidOutsidePage } from './BooksAmazon';
 
@@ -17,7 +18,7 @@ const btn = 'px-4 py-2 rounded-xl font-black uppercase italic text-[10px] border
 const th = 'px-1.5 py-2 text-[10px] leading-tight font-black uppercase text-zinc-500 text-right align-bottom';
 const td = 'px-1.5 py-1.5 text-xs text-right tabular-nums whitespace-nowrap';
 const tdWrap = 'px-1.5 py-1.5 text-xs text-left align-top';   // free text (jurisdictions, reasons) may wrap
-const SUBS = [['sales', 'Sales and Margin'], ['queue', 'No cost / check'], ['tax', 'Sales tax'], ['types', 'Report types'], ['stm', 'Statements'], ['review', 'Review'], ['filed', 'All filed lines'], ['bank', 'Bank lines'], ['spend', 'Spending'], ['filing', 'Filing check'], ['amazon', 'Amazon'], ['amzs', 'Amazon sales'], ['equip', 'Equipment'], ['paidout', 'Paid outside'], ['tests', 'Left out']];
+const SUBS = [['sales', 'Sales and Margin'], ['queue', 'No cost / check'], ['tax', 'Sales tax'], ['types', 'Report types'], ['stm', 'Statements'], ['review', 'Review'], ['filed', 'All filed lines'], ['bank', 'Bank lines'], ['spend', 'Spending'], ['filing', 'Filing check'], ['yearpnl', 'Year 2026'], ['attorney', 'For my attorney'], ['pack', 'Year-end pack'], ['amazon', 'Amazon'], ['amzs', 'Amazon sales'], ['equip', 'Equipment'], ['paidout', 'Paid outside'], ['tests', 'Left out']];
 
 export default function Books({ getAuth }) {
   const [sub, setSub] = useState('sales');
@@ -71,6 +72,7 @@ export default function Books({ getAuth }) {
         <button disabled={!!busy} onClick={() => syncNow()} className={`${btn} bg-white text-zinc-800 border-zinc-300 flex items-center gap-2`}><RefreshCcw size={12} className={busy === 'sync' ? 'animate-spin' : ''} /> Sync now</button>
         <button disabled={!!busy} title="Reads every order from 1 Jan 2026 again. Costs you typed or that are already frozen do not change." onClick={() => { if (window.confirm('Read every order again from 1 Jan 2026? Costs already set stay as they are.')) syncNow('all'); }} className={`${btn} bg-white text-zinc-600 border-zinc-300`}>Re-read all orders</button>
       </div>
+      <Completeness call={call} tick={tick} />
       {note && <div className={`mb-4 p-3 rounded-xl text-sm font-bold ${note.kind === 'ok' ? 'bg-green-50 text-green-900 border border-green-300' : 'bg-red-50 text-red-900 border border-red-300'}`}>{note.text}</div>}
       {st.lastError && <div className="mb-4 p-3 rounded-xl text-sm font-bold bg-red-50 text-red-900 border border-red-300 flex gap-2"><AlertTriangle size={16} className="shrink-0 mt-0.5" /><span>Last sync problem ({when(st.lastErrorAt)}): {st.lastError}</span></div>}
       {missing.length > 0 && !st.lastError && <div className="mb-4 p-3 rounded-xl text-[12px] bg-amber-50 text-amber-900 border border-amber-300">The Shopify app still lacks: {missing.map((m) => `${m.handle} (${m.why})`).join('; ')}.</div>}
@@ -87,6 +89,9 @@ export default function Books({ getAuth }) {
       {sub === 'equip' && <EquipmentPage call={call} download={download} tick={tick} setNote={setNote} onChange={() => setTick((t) => t + 1)} />}
       {sub === 'paidout' && <PaidOutsidePage call={call} download={download} tick={tick} setNote={setNote} />}
       {sub === 'spend' && <Spending call={call} download={download} tick={tick} setNote={setNote} />}
+      {sub === 'yearpnl' && <YearPnl call={call} download={download} tick={tick} setNote={setNote} />}
+      {sub === 'attorney' && <Attorney call={call} download={download} tick={tick} setNote={setNote} />}
+      {sub === 'pack' && <YearPack call={call} download={download} tick={tick} setNote={setNote} />}
       {sub === 'filing' && <FilingCheck call={call} download={download} tick={tick} setNote={setNote} onChange={() => setTick((t) => t + 1)} />}
       {sub === 'amzs' && <AmazonSales call={call} download={download} tick={tick} setNote={setNote} onChange={() => setTick((t) => t + 1)} />}
       {sub === 'tests' && <Tests call={call} download={download} tick={tick} />}
