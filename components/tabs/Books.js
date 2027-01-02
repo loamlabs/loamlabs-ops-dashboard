@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { RefreshCcw, AlertTriangle, Download } from 'lucide-react';
 import { Statements, Review, BankLines, Spending, FiledLines } from './BooksBank';
+import { AmazonPage, EquipmentPage, PaidOutsidePage } from './BooksAmazon';
 
 // Books tab (job 1): Sales and Margin by month, the "No cost / check" queue, the sales tax ledger, and the orders left out.
 // Everything is read from the server (/api/books). Shopify is read only. No customer names, emails, phones or addresses exist in this data.
@@ -13,7 +14,7 @@ const btn = 'px-4 py-2 rounded-xl font-black uppercase italic text-[10px] border
 const th = 'px-1.5 py-2 text-[10px] leading-tight font-black uppercase text-zinc-500 text-right align-bottom';
 const td = 'px-1.5 py-1.5 text-xs text-right tabular-nums whitespace-nowrap';
 const tdWrap = 'px-1.5 py-1.5 text-xs text-left align-top';   // free text (jurisdictions, reasons) may wrap
-const SUBS = [['sales', 'Sales and Margin'], ['queue', 'No cost / check'], ['tax', 'Sales tax'], ['types', 'Report types'], ['stm', 'Statements'], ['review', 'Review'], ['filed', 'All filed lines'], ['bank', 'Bank lines'], ['spend', 'Spending'], ['tests', 'Left out']];
+const SUBS = [['sales', 'Sales and Margin'], ['queue', 'No cost / check'], ['tax', 'Sales tax'], ['types', 'Report types'], ['stm', 'Statements'], ['review', 'Review'], ['filed', 'All filed lines'], ['bank', 'Bank lines'], ['spend', 'Spending'], ['amazon', 'Amazon'], ['equip', 'Equipment'], ['paidout', 'Paid outside'], ['tests', 'Left out']];
 
 export default function Books({ getAuth }) {
   const [sub, setSub] = useState('sales');
@@ -79,6 +80,9 @@ export default function Books({ getAuth }) {
       {sub === 'review' && <Review call={call} download={download} tick={tick} setNote={setNote} onChange={() => setTick((t) => t + 1)} onGoto={setSub} />}
       {sub === 'filed' && <FiledLines call={call} download={download} tick={tick} setNote={setNote} onChange={() => setTick((t) => t + 1)} onGoto={setSub} />}
       {sub === 'bank' && <BankLines call={call} download={download} tick={tick} setNote={setNote} onChange={() => setTick((t) => t + 1)} onGoto={setSub} />}
+      {sub === 'amazon' && <AmazonPage call={call} tick={tick} setNote={setNote} onChange={() => setTick((t) => t + 1)} />}
+      {sub === 'equip' && <EquipmentPage call={call} download={download} tick={tick} setNote={setNote} onChange={() => setTick((t) => t + 1)} />}
+      {sub === 'paidout' && <PaidOutsidePage call={call} download={download} tick={tick} setNote={setNote} />}
       {sub === 'spend' && <Spending call={call} download={download} tick={tick} setNote={setNote} />}
       {sub === 'tests' && <Tests call={call} download={download} tick={tick} />}
       <div className="mt-8 text-[10px] text-zinc-400">Not legal or accounting advice. The tool records and reports; your accountant decides the treatment.</div>
