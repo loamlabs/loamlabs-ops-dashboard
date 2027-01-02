@@ -331,7 +331,7 @@ test('privacy: the Shopify query asks for no customer field, and no table or sto
     const q = S.ORDERS_QUERY.toLowerCase();
     for (const bad of ['customer', 'email', 'phone', 'billingaddress', 'address1', 'address2', 'firstname', 'lastname', 'zip', 'city', 'note', 'name:']) assert.ok(!q.includes(bad.replace('name:', 'zzzz')) || bad === 'name:', 'query mentions ' + bad);
     assert.ok(/shippingAddress \{ provinceCode countryCodeV2 \}/.test(S.ORDERS_QUERY));
-    const sql = fs.readFileSync(path.join(__dirname, '..', 'sql', 'books_001_core.sql'), 'utf8').toLowerCase();
+    const sql = fs.readFileSync(path.join(__dirname, '..', 'sql', 'books_001_core.sql'), 'utf8').replace(/\r\n/g, '\n').toLowerCase();
     for (const bad of ['customer', 'email', 'phone', 'first_name', 'last_name', 'address1', 'street', 'zip', 'postal']) assert.ok(!sql.includes(bad), 'sql mentions ' + bad);
     const m = S.mapOrder(orderNode({ id: 5, state: 'NY', lines: [{ price: 1 }] }));
     const keys = JSON.stringify(Object.keys(S.orderRow(m.order)).concat(Object.keys(m.lines[0]))).toLowerCase();
@@ -339,12 +339,13 @@ test('privacy: the Shopify query asks for no customer field, and no table or sto
 });
 test('privacy: the books code never logs and never reads key files', () => {
     const dir = path.join(__dirname, '..', 'lib', 'books');
-    for (const f of fs.readdirSync(dir)) { const src = fs.readFileSync(path.join(dir, f), 'utf8'); assert.ok(!/console\.(log|error|warn|info)/.test(src), f + ' logs'); }
+    const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : /\.js$/.test(e.name) ? [path.join(d, e.name)] : []));
+    for (const f of walk(dir)) { const src = fs.readFileSync(f, 'utf8'); assert.ok(!/console\.(log|error|warn|info)/.test(src), f + ' logs'); }
     const api = fs.readFileSync(path.join(__dirname, '..', 'pages', 'api', 'books.js'), 'utf8');
     assert.ok(!/console\./.test(api));
 });
 test('SQL file is idempotent and seeds the settings Jerry asked for', () => {
-    const sql = fs.readFileSync(path.join(__dirname, '..', 'sql', 'books_001_core.sql'), 'utf8');
+    const sql = fs.readFileSync(path.join(__dirname, '..', 'sql', 'books_001_core.sql'), 'utf8').replace(/\r\n/g, '\n');
     for (const t of ['books_orders', 'books_order_lines', 'books_refunds', 'books_payouts', 'books_sales_tax', 'books_sales_tax_payments', 'books_cost_rules', 'books_categories', 'books_settings', 'books_audit']) assert.ok(new RegExp('create table if not exists public\\.' + t + ' ').test(sql), t);
     assert.ok(!/drop\s+table/i.test(sql)); assert.ok(!/106000|opening_inventory/.test(sql));
     assert.equal((sql.match(/enable row level security/g) || []).length, 10);
@@ -490,7 +491,7 @@ test('report type rows are checked in plain words', () => {
     assert.equal(RT.cleanRule({ match_kind: 'handle', match_value: 'h', report_type: 'Tires' }).ok, true);
 });
 test('starting mapping: the SQL file holds exactly the seed rows, is idempotent, and only uses names from the audit', () => {
-    const sql = fs.readFileSync(path.join(__dirname, '..', 'sql', 'books_002_report_types.sql'), 'utf8');
+    const sql = fs.readFileSync(path.join(__dirname, '..', 'sql', 'books_002_report_types.sql'), 'utf8').replace(/\r\n/g, '\n');
     assert.ok(sql.includes(SEEDJS.seedSql())); assert.match(sql, /create table if not exists public\.books_report_types/); assert.match(sql, /enable row level security/); assert.ok(!/drop\s+table/i.test(sql));
     assert.equal((sql.match(/insert into public\.books_report_types/g) || []).length, SEEDJS.SEED.length);
     for (const bad of ['email', 'phone', 'street', 'first_name']) assert.ok(!sql.toLowerCase().includes(bad));

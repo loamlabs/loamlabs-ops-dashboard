@@ -4,7 +4,7 @@ import { withRetry } from '../../lib/books/gql';
 import { makeGql } from '../../lib/build-guard-shopify';
 import { getShopifyToken } from '../../lib/build-guard-run';
 
-export const config = { api: { bodyParser: { sizeLimit: '100kb' } }, maxDuration: 60 };
+export const config = { api: { bodyParser: { sizeLimit: '4mb' } }, maxDuration: 60 };
 
 // /api/books  (Books tab: Shopify sync, costs, sales tax ledger, monthly sales). Logic lives in lib/books/handler.js.
 // Login: dashboard password, or the cron secret for the daily sync. Shopify is read only.

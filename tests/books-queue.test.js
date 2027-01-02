@@ -200,7 +200,7 @@ test('option names: read from Shopify once for products not yet known, cached, a
     assert.deepEqual(broken, {});
 });
 test('the SQL file adds the rule column once and nothing else; the page code keeps typing focus and shows the progress line', () => {
-    const sql = fs.readFileSync(path.join(__dirname, '..', 'sql', 'books_004_cost_choice.sql'), 'utf8');
+    const sql = fs.readFileSync(path.join(__dirname, '..', 'sql', 'books_004_cost_choice.sql'), 'utf8').replace(/\r\n/g, '\n');
     assert.match(sql, /alter table public\.books_cost_rules add column if not exists match_choice text;/); assert.ok(!/drop\s/i.test(sql));
     const ui = fs.readFileSync(path.join(__dirname, '..', 'components', 'tabs', 'Books.js'), 'utf8');
     assert.ok(!/const Card = \(/.test(ui), 'cards are called as functions so an input never remounts');

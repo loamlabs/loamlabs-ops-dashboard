@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { RefreshCcw, AlertTriangle, Download } from 'lucide-react';
+import { Statements, Review, BankLines, Spending } from './BooksBank';
 
 // Books tab (job 1): Sales and Margin by month, the "No cost / check" queue, the sales tax ledger, and the orders left out.
 // Everything is read from the server (/api/books). Shopify is read only. No customer names, emails, phones or addresses exist in this data.
@@ -12,7 +13,7 @@ const btn = 'px-4 py-2 rounded-xl font-black uppercase italic text-[10px] border
 const th = 'px-1.5 py-2 text-[10px] leading-tight font-black uppercase text-zinc-500 text-right align-bottom';
 const td = 'px-1.5 py-1.5 text-xs text-right tabular-nums whitespace-nowrap';
 const tdWrap = 'px-1.5 py-1.5 text-xs text-left align-top';   // free text (jurisdictions, reasons) may wrap
-const SUBS = [['sales', 'Sales and Margin'], ['queue', 'No cost / check'], ['tax', 'Sales tax'], ['types', 'Report types'], ['tests', 'Left out']];
+const SUBS = [['sales', 'Sales and Margin'], ['queue', 'No cost / check'], ['tax', 'Sales tax'], ['types', 'Report types'], ['stm', 'Statements'], ['review', 'Review'], ['bank', 'Bank lines'], ['spend', 'Spending'], ['tests', 'Left out']];
 
 export default function Books({ getAuth }) {
   const [sub, setSub] = useState('sales');
@@ -74,6 +75,10 @@ export default function Books({ getAuth }) {
       {sub === 'queue' && <Queue call={call} download={download} tick={tick} setNote={setNote} onChange={() => setTick((t) => t + 1)} />}
       {sub === 'tax' && <Tax call={call} download={download} tick={tick} setNote={setNote} />}
       {sub === 'types' && <ReportTypes call={call} download={download} tick={tick} setNote={setNote} onChange={() => setTick((t) => t + 1)} />}
+      {sub === 'stm' && <Statements call={call} download={download} tick={tick} setNote={setNote} onChange={() => setTick((t) => t + 1)} />}
+      {sub === 'review' && <Review call={call} download={download} tick={tick} setNote={setNote} onChange={() => setTick((t) => t + 1)} />}
+      {sub === 'bank' && <BankLines call={call} download={download} tick={tick} setNote={setNote} onChange={() => setTick((t) => t + 1)} />}
+      {sub === 'spend' && <Spending call={call} download={download} tick={tick} setNote={setNote} />}
       {sub === 'tests' && <Tests call={call} download={download} tick={tick} />}
       <div className="mt-8 text-[10px] text-zinc-400">Not legal or accounting advice. The tool records and reports; your accountant decides the treatment.</div>
     </div>
@@ -131,6 +136,7 @@ function Sales({ call, download, tick, setNote }) {
           <tbody>{Object.entries(v.types).sort((a, b) => b[1].net - a[1].net).map(([k, r]) => <tr key={k} className="border-t border-zinc-100"><td className={td + ' text-left'}>{k}</td><td className={td}>{r.units}</td><td className={td}>{cents(r.gross)}</td><td className={td}>{cents(r.discounts)}</td><td className={td}>{cents(r.returns)}</td><td className={td}>{cents(r.net)}</td><td className={td}>{cents(r.cogs)}</td><td className={td}>{cents(r.profit)}</td><td className={td}>{r.marginPct === null ? '-' : r.marginPct + '%'}</td></tr>)}</tbody>
         </table>
       </div>
+      {v.types['Freehub bodies (included with hub)'] && <div className="text-[11px] text-zinc-500 -mt-4 mb-6">Freehub bodies (included with hub): the cost of freehub bodies included in a build; the sale is in the hub row.</div>}
       {v.monthOrders && (<div><h3 className="text-sm font-black uppercase text-zinc-700 mb-2">Orders in {MONTH[Number(month.slice(5)) - 1]} {year}</h3>
         <div className="overflow-x-auto bg-white rounded-2xl border-2 border-zinc-200"><table className="w-full"><thead><tr><th className={th + ' text-left'}>Order</th><th className={th}>Date</th><th className={th}>Gross</th><th className={th}>Discounts</th><th className={th}>Shipping</th><th className={th}>Tax</th><th className={th}>Refunded</th></tr></thead>
           <tbody>{v.monthOrders.map((o) => <tr key={o.order} className="border-t border-zinc-100"><td className={td + ' text-left'}>{o.order}</td><td className={td}>{o.date}</td><td className={td}>{numMoney(o.gross)}</td><td className={td}>{numMoney(o.discounts)}</td><td className={td}>{numMoney(o.shipping)}</td><td className={td}>{numMoney(o.tax)}</td><td className={td}>{numMoney(o.refunded)}</td></tr>)}</tbody></table></div></div>)}
@@ -261,7 +267,7 @@ function Tax({ call, download, tick, setNote }) {
   );
 }
 
-const KIND_LABEL = { product_id: 'Product number', handle: 'Handle', vendor_title: 'Vendor + title words', custom_title: 'Hand-typed line title' };
+const KIND_LABEL = { product_id: 'Product number', handle: 'Handle', vendor_title: 'Vendor + title words', title: 'Title words (any product)', custom_title: 'Hand-typed line title' };
 
 // Report types: which group each product or hand-typed line belongs to in the Books reports. Used ONLY here; the store's product type is never changed.
 function ReportTypes({ call, download, tick, setNote, onChange }) {
