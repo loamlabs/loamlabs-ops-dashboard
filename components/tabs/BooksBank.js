@@ -10,7 +10,12 @@ const btn = 'px-4 py-2 rounded-xl font-black uppercase italic text-[10px] border
 const th = 'px-1.5 py-2 text-[10px] leading-tight font-black uppercase text-zinc-500 text-right align-bottom';
 const td = 'px-1.5 py-1.5 text-xs text-right tabular-nums whitespace-nowrap';
 const tdWrap = 'px-1.5 py-1.5 text-xs text-left align-top';
-const FLAG_LABEL = { business: 'Business expense', cost_of_goods: 'Cost of goods', personal: 'Personal (not business)', owner_transfer: 'Owner transfer', card_payment: 'Card payment (own card)', payout: 'Shopify payout', review: 'Needs review' };
+const FLAG_LABEL = { business: 'Business expense', cost_of_goods: 'Cost of goods', personal: 'Personal (not business)', owner_transfer: 'Owner transfer', card_payment: 'Card payment (own card)', payout: 'Shopify payout', sales_tax_payment: 'Sales tax payment', sales_tax_refund: 'Sales tax refund', review: 'Needs review' };
+// the same flags worded for money coming IN
+const FLAG_LABEL_IN = { review: 'Other income / not sure (leave in review)', business: 'Refund of a business purchase (reduces that category)', cost_of_goods: 'Refund of cost of goods (reduces it)', payout: 'Shopify payout', owner_transfer: 'Owner contribution', card_payment: 'Card payment / move', sales_tax_refund: 'Sales tax refund', personal: 'Personal (not business)' };
+const OUTC = 'text-red-700', INC = 'text-green-700';
+const outCell = (a) => (Number(a) < 0 ? <span className={OUTC}>{numMoney(-Number(a))}</span> : '');
+const inCell = (a) => (Number(a) >= 0 ? <span className={INC}>{numMoney(a)}</span> : '');
 const field = 'p-1.5 rounded-lg border border-zinc-300 text-xs';
 
 function DownloadBtn({ onClick, label = 'CSV' }) { return <button onClick={onClick} className={`${btn} bg-white text-zinc-700 border-zinc-300 inline-flex items-center gap-1`}><Download size={11} /> {label}</button>; }
@@ -90,51 +95,64 @@ export function Statements({ call, download, tick, setNote, onChange }) {
   );
 }
 
-export function Review({ call, download, tick, setNote, onChange }) {
+export function Review({ call, download, tick, setNote, onChange, onGoto }) {
   const [v, setV] = useState(null);
   const [draft, setDraft] = useState({});
   const [busy, setBusy] = useState('');
   const load = useCallback(async () => { const { ok, data } = await call('view=review'); if (ok) setV(data); else setNote({ kind: 'bad', text: data.error || 'Could not load.' }); }, [call, setNote]);
   useEffect(() => { load(); }, [load, tick]);
   if (!v) return <div className="text-zinc-400 text-sm font-bold">Loading...</div>;
-  const d = (g) => ({ flag: 'business', category_id: '', vendor: '', always: true, ...(draft[g.key] || {}) });
-  const set = (g, p) => setDraft((x) => ({ ...x, [g.key]: { ...d(g), ...p } }));
+  const d = (g) => ({ flag: g.direction === 'in' ? 'review' : 'business', category_id: '', vendor: '', always: true, ...(draft[g.id] || {}) });
+  const set = (g, p) => setDraft((x) => ({ ...x, [g.id]: { ...d(g), ...p } }));
   const apply = async (g) => {
-    const f = d(g); setBusy(g.key);
-    const { data } = await call('', { action: 'review_resolve', key: g.key, flag: f.flag, category_id: f.category_id || null, vendor: f.vendor || g.key, always: f.always });
+    const f = d(g); setBusy(g.id);
+    const { data } = await call('', { action: 'review_resolve', key: g.key, direction: g.direction, flag: f.flag, category_id: f.category_id || null, vendor: f.vendor || g.key, always: f.always });
     setBusy('');
-    if (data.ok) { setNote({ kind: 'ok', text: `${data.updated} line${data.updated === 1 ? '' : 's'} filed${data.ruleId ? `; the rule was saved and ${data.followed} other line${data.followed === 1 ? '' : 's'} followed it` : ''}.` }); load(); onChange(); } else setNote({ kind: 'bad', text: data.error || 'That did not save.' });
+    if (data.ok) { setNote({ kind: 'ok', text: `${data.updated} line${data.updated === 1 ? '' : 's'} filed${data.ruleId ? `; the rule was saved (money ${g.direction === 'in' ? 'in' : 'out'} only) and ${data.followed} other line${data.followed === 1 ? '' : 's'} followed it` : ''}${data.taxPayments ? '; a sales tax payment row was made' : ''}.` }); load(); onChange(); } else setNote({ kind: 'bad', text: data.error || 'That did not save.' });
   };
+  const recheck = async () => { const { data } = await call('', { action: 'reapply_rules' }); if (data.ok) { setNote({ kind: 'ok', text: `Rules checked again: ${data.changed} line${data.changed === 1 ? '' : 's'} moved out of Review.` }); load(); onChange(); } else setNote({ kind: 'bad', text: data.error || 'That did not work.' }); };
   const r = v.review;
   return (
     <div>
       <div className="mb-3 p-4 rounded-2xl bg-white border-2 border-zinc-200 flex flex-wrap items-center gap-4">
-        <div className="text-sm"><b>{r.lines}</b> line{r.lines === 1 ? '' : 's'} in <b>{r.groups.length}</b> vendor group{r.groups.length === 1 ? '' : 's'} still need a decision: <b>{cents(r.spent)}</b> spent{r.cents !== -r.spent ? `, ${cents(r.cents)} net` : ''}. Pick what each vendor is once, tick "always", and every matching line (past and future) files itself.</div>
-        <div className="flex-grow" /><DownloadBtn onClick={() => download('view=review&csv=1')} />
+        <div className="text-sm"><b>{r.lines}</b> line{r.lines === 1 ? '' : 's'} in <b>{r.groups.length}</b> card{r.groups.length === 1 ? '' : 's'} still need a decision. <span className={OUTC + ' font-bold'}>Money out (debits): {r.outLines} line{r.outLines === 1 ? '' : 's'}, {cents(r.out)}</span> · <span className={INC + ' font-bold'}>Money in (credits): {r.inLines} line{r.inLines === 1 ? '' : 's'}, {cents(r.in)}</span> · net {cents(r.cents)}. One card is money out OR money in, never both. Pick once, tick "always", and every matching line (past and future) files itself.</div>
+        <div className="flex-grow" />
+        <button onClick={recheck} className={`${btn} bg-white text-zinc-700 border-zinc-300`}>Re-check rules</button>
+        <button onClick={() => onGoto && onGoto('filed')} className={`${btn} bg-white text-zinc-700 border-zinc-300`}>All filed lines</button>
+        <DownloadBtn onClick={() => download('view=review&csv=1')} />
       </div>
       {r.groups.length === 0 && <div className="text-zinc-400 text-sm font-bold">Nothing to review.</div>}
-      {r.groups.map((g) => { const f = d(g); return (
-        <div key={g.key} className="mb-2 p-3 bg-white rounded-2xl border-2 border-zinc-200">
+      {r.groups.map((g) => { const f = d(g); const inn = g.direction === 'in'; const flags = inn ? v.flagsIn : v.flagsOut; const label = (x) => (inn ? FLAG_LABEL_IN[x] : FLAG_LABEL[x]) || x; return (
+        <div key={g.id} className={`mb-2 p-3 bg-white rounded-2xl border-2 ${inn ? 'border-green-200' : 'border-red-200'}`}>
           <div className="flex flex-wrap items-center gap-2">
+            <span className={`shrink-0 px-2 py-1 rounded-lg text-[10px] font-black text-white ${inn ? 'bg-green-700' : 'bg-red-700'}`}>{inn ? 'IN' : 'OUT'}</span>
             <div className="flex-grow min-w-[260px]">
               <div className="font-black text-sm text-zinc-900">{g.key} <span className="text-zinc-400 font-bold text-[10px] uppercase ml-1">card/acct {g.accounts.join(', ')}</span></div>
-              <div className="text-[11px] text-zinc-500">{g.lines} line{g.lines === 1 ? '' : 's'} · {g.first} to {g.last} · net {cents(g.cents)} · e.g. {g.sample}</div>
+              <div className="text-[11px]">
+                {g.outLines > 0 && <span className={OUTC + ' font-bold mr-3'}>Money out (debits): {g.outLines} line{g.outLines === 1 ? '' : 's'}, {cents(g.out)}</span>}
+                {g.inLines > 0 && <span className={INC + ' font-bold mr-3'}>Money in (credits): {g.inLines} line{g.inLines === 1 ? '' : 's'}, {cents(g.in)}</span>}
+                <span className="text-zinc-500">net {cents(g.cents)} · {g.first} to {g.last} · e.g. {g.sample}</span>
+              </div>
+              {g.suggestion && <div className="text-[11px] text-zinc-400">Suggested: {g.suggestion.text}.{g.suggestion.flag && flags.includes(g.suggestion.flag) ? <button className="ml-2 underline" onClick={() => set(g, { flag: g.suggestion.flag })}>use it</button> : null}</div>}
               {g.note && <div className="text-[11px] text-amber-700 font-bold">{g.note}</div>}
             </div>
-            <select value={f.flag} onChange={(e) => set(g, { flag: e.target.value })} className={field}>{v.flags.map((x) => <option key={x} value={x}>{FLAG_LABEL[x]}</option>)}</select>
+            <select value={f.flag} onChange={(e) => set(g, { flag: e.target.value })} className={field}>{flags.map((x) => <option key={x} value={x}>{label(x)}</option>)}</select>
             {(f.flag === 'business' || f.flag === 'cost_of_goods') && <select value={f.category_id} onChange={(e) => set(g, { category_id: e.target.value })} className={field + ' w-56'}><option value="">Schedule C category...</option>{v.categories.filter((c) => c.kind !== 'not_pl').map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}
             <input value={f.vendor} onChange={(e) => set(g, { vendor: e.target.value })} placeholder="vendor name" className={field + ' w-40'} />
-            <label className="flex items-center gap-1 text-[11px] text-zinc-600"><input type="checkbox" checked={f.always} onChange={(e) => set(g, { always: e.target.checked })} /> always do this for this vendor</label>
-            <button disabled={!!busy} onClick={() => apply(g)} className={`${btn} bg-zinc-900 text-white border-zinc-900`}>{busy === g.key ? 'Saving...' : 'File it'}</button>
+            <label className="flex items-center gap-1 text-[11px] text-zinc-600"><input type="checkbox" checked={f.always} onChange={(e) => set(g, { always: e.target.checked })} /> always do this for this vendor ({inn ? 'money in' : 'money out'})</label>
+            <button disabled={!!busy || f.flag === 'review'} onClick={() => apply(g)} className={`${btn} bg-zinc-900 text-white border-zinc-900`}>{busy === g.id ? 'Saving...' : 'File it'}</button>
           </div>
         </div>); })}
     </div>
   );
 }
 
-export function BankLines({ call, download, tick, setNote, onChange }) {
+const DIR_OPTS = [['both', 'Money out and in'], ['out', 'Money out only'], ['in', 'Money in only']];
+const TotalsBar = ({ t }) => (<div className="mb-2 text-[12px]"><span className={OUTC + ' font-bold mr-4'}>Money out: {t.outLines} line{t.outLines === 1 ? '' : 's'}, {numMoney(t.out / 100)}</span><span className={INC + ' font-bold mr-4'}>Money in: {t.inLines} line{t.inLines === 1 ? '' : 's'}, {numMoney(t.in / 100)}</span><span className="text-zinc-600">net {numMoney(t.net / 100)}</span></div>);
+
+export function BankLines({ call, download, tick, setNote, onChange, onGoto }) {
   const [year, setYear] = useState(String(new Date().getFullYear() - 1));
-  const [f, setF] = useState({ account: '', month: '', flag: '', status: '', q: '' });
+  const [f, setF] = useState({ account: '', month: '', flag: '', status: '', q: '', dir: 'both' });
   const [moves, setMoves] = useState(false);
   const [v, setV] = useState(null);
   const qs = () => Object.entries(f).filter(([, x]) => x).map(([k, x]) => `${k}=${encodeURIComponent(x)}`).join('&');
@@ -147,7 +165,9 @@ export function BankLines({ call, download, tick, setNote, onChange }) {
         <select value={year} onChange={(e) => setYear(e.target.value)} className={field + ' font-bold'}>{[0, 1, 2].map((i) => <option key={i}>{new Date().getFullYear() + 1 - i}</option>)}</select>
         <button onClick={() => setMoves(false)} className={`${btn} ${!moves ? 'bg-zinc-900 text-white border-zinc-900' : 'bg-white text-zinc-700 border-zinc-300'}`}>All lines</button>
         <button onClick={() => setMoves(true)} className={`${btn} ${moves ? 'bg-zinc-900 text-white border-zinc-900' : 'bg-white text-zinc-700 border-zinc-300'}`}>Moves (not income, not expenses)</button>
+        <button onClick={() => onGoto && onGoto('filed')} className={`${btn} bg-white text-zinc-700 border-zinc-300`}>All filed lines (edit)</button>
         {!moves && <>
+          <select value={f.dir} onChange={(e) => setF({ ...f, dir: e.target.value })} className={field}>{DIR_OPTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
           <select value={f.account} onChange={(e) => setF({ ...f, account: e.target.value })} className={field}><option value="">All accounts</option><option value="4924">Checking 4924</option><option value="3007">Card 3007</option><option value="3576">Old card 3576</option></select>
           <select value={f.month} onChange={(e) => setF({ ...f, month: e.target.value })} className={field}><option value="">All months</option>{MONTH.map((m, i) => <option key={m} value={`${year}-${String(i + 1).padStart(2, '0')}`}>{m}</option>)}</select>
           <select value={f.flag} onChange={(e) => setF({ ...f, flag: e.target.value })} className={field}><option value="">All flags</option>{Object.entries(FLAG_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
@@ -158,15 +178,103 @@ export function BankLines({ call, download, tick, setNote, onChange }) {
       {!v ? <div className="text-zinc-400 text-sm font-bold">Loading...</div> : moves ? (
         <div>
           <div className="mb-3 p-3 bg-white rounded-2xl border-2 border-zinc-200 text-sm flex flex-wrap gap-6">{Object.entries(v.totals).map(([k, c]) => <div key={k}><div className="text-[10px] font-black uppercase text-zinc-500">{FLAG_LABEL[k]}</div><b>{cents(c)}</b></div>)}</div>
-          <div className="overflow-x-auto bg-white rounded-2xl border-2 border-zinc-200"><table className="w-full"><thead><tr><th className={th + ' text-left'}>Date</th><th className={th}>Account</th><th className={th + ' text-left'}>Description</th><th className={th}>Amount</th><th className={th + ' text-left'}>What</th></tr></thead>
-            <tbody>{v.lines.length === 0 && <tr><td colSpan={5} className="p-4 text-sm text-zinc-400 font-bold">None.</td></tr>}{v.lines.map((l, i) => <tr key={i} className="border-t border-zinc-100"><td className={tdWrap + ' whitespace-nowrap'}>{l.date}</td><td className={td}>{l.account}</td><td className={tdWrap}>{l.description}</td><td className={td}>{numMoney(l.amount)}</td><td className={tdWrap}>{FLAG_LABEL[l.flag]}</td></tr>)}</tbody></table></div>
+          <TotalsBar t={v.directionTotals} />
+          <div className="overflow-x-auto bg-white rounded-2xl border-2 border-zinc-200"><table className="w-full"><thead><tr><th className={th + ' text-left'}>Date</th><th className={th}>Account</th><th className={th + ' text-left'}>Description</th><th className={th}>Money out</th><th className={th}>Money in</th><th className={th + ' text-left'}>What</th></tr></thead>
+            <tbody>{v.lines.length === 0 && <tr><td colSpan={6} className="p-4 text-sm text-zinc-400 font-bold">None.</td></tr>}{v.lines.map((l, i) => <tr key={i} className="border-t border-zinc-100"><td className={tdWrap + ' whitespace-nowrap'}>{l.date}</td><td className={td}>{l.account}</td><td className={tdWrap}>{l.description}</td><td className={td}>{outCell(l.amount)}</td><td className={td}>{inCell(l.amount)}</td><td className={tdWrap}>{FLAG_LABEL[l.flag]}</td></tr>)}</tbody></table></div>
         </div>
       ) : (
         <div>
+          <TotalsBar t={v.totals} />
           <div className="text-[11px] text-zinc-500 mb-2">{v.count} line{v.count === 1 ? '' : 's'}{v.truncated ? ' (the first 1000 are shown; the CSV has all)' : ''}</div>
-          <div className="overflow-x-auto bg-white rounded-2xl border-2 border-zinc-200"><table className="w-full"><thead><tr><th className={th + ' text-left'}>Date</th><th className={th}>Acct</th><th className={th + ' text-left'}>Description</th><th className={th}>Amount</th><th className={th + ' text-left'}>Vendor</th><th className={th + ' text-left'}>Category</th><th className={th + ' text-left'}>Flag</th><th className={th + ' text-left'}>Status</th></tr></thead>
-            <tbody>{v.lines.map((l) => <tr key={l.id} className="border-t border-zinc-100"><td className={tdWrap + ' whitespace-nowrap'}>{l.date}</td><td className={td}>{l.account}</td><td className={tdWrap}>{l.description}</td><td className={td}>{numMoney(l.amount)}</td><td className={tdWrap}>{l.vendor || ''}</td><td className={tdWrap}>{catName(l.category_id, v.categories)}</td><td className={tdWrap}>{FLAG_LABEL[l.flag]}</td><td className={tdWrap}>{l.status === 'auto' ? 'rule' : l.status === 'confirmed' ? 'confirmed' : 'review'}</td></tr>)}</tbody></table></div>
+          <div className="overflow-x-auto bg-white rounded-2xl border-2 border-zinc-200"><table className="w-full"><thead><tr><th className={th + ' text-left'}>Date</th><th className={th}>Acct</th><th className={th + ' text-left'}>Description</th><th className={th}>Money out</th><th className={th}>Money in</th><th className={th + ' text-left'}>Vendor</th><th className={th + ' text-left'}>Category</th><th className={th + ' text-left'}>Flag</th><th className={th + ' text-left'}>Status</th></tr></thead>
+            <tbody>{v.lines.map((l) => <tr key={l.id} className="border-t border-zinc-100"><td className={tdWrap + ' whitespace-nowrap'}>{l.date}</td><td className={td}>{l.account}</td><td className={tdWrap}>{l.description}</td><td className={td}>{outCell(l.amount)}</td><td className={td}>{inCell(l.amount)}</td><td className={tdWrap}>{l.vendor || ''}</td><td className={tdWrap}>{catName(l.category_id, v.categories)}</td><td className={tdWrap}>{FLAG_LABEL[l.flag]}</td><td className={tdWrap}>{l.status === 'auto' ? 'rule' : l.status === 'confirmed' ? 'by hand' : 'review'}</td></tr>)}</tbody></table></div>
         </div>)}
+    </div>
+  );
+}
+
+// All filed lines: every line that already has a decision (by a rule or by hand), newest first. Edit one, or tick several and change them together.
+export function FiledLines({ call, download, tick, setNote, onChange, onGoto }) {
+  const [f, setF] = useState({ q: '', account: '', month: '', flag: '', category: '', dir: 'both', by: '' });
+  const [page, setPage] = useState(0);
+  const [v, setV] = useState(null);
+  const [sel, setSel] = useState([]);
+  const [edit, setEdit] = useState(null);   // { ids, flag, category_id, vendor, note, alsoVendor, updateRule, history }
+  const [bulk, setBulk] = useState({ flag: '', category_id: '', vendor: '', note: '' });
+  const [busy, setBusy] = useState(false);
+  const qs = () => Object.entries(f).filter(([, x]) => x).map(([k, x]) => `${k}=${encodeURIComponent(x)}`).join('&') + `&page=${page}`;
+  const load = useCallback(async () => { const { ok, data } = await call(`view=filed&${qs()}`); if (ok) setV(data); else setNote({ kind: 'bad', text: data.error || 'Could not load.' }); }, [call, f, page, setNote]); // eslint-disable-line
+  useEffect(() => { load(); }, [load, tick]);
+  const catName = (id) => ((v && v.categories || []).find((c) => String(c.id) === String(id)) || {}).name || '';
+  const openEdit = async (l) => {
+    setEdit({ ids: [l.id], flag: l.flag, category_id: l.category_id || '', vendor: l.vendor || '', note: l.note || '', alsoVendor: false, updateRule: false, history: null, line: l });
+    const { ok, data } = await call(`view=line_history&id=${l.id}`); if (ok) setEdit((e) => (e && e.ids[0] === l.id ? { ...e, history: data.history } : e));
+  };
+  const send = async (body, done) => {
+    setBusy(true);
+    let { data } = await call('', { action: 'line_edit', ...body });
+    if (data.needsConfirm && window.confirm(data.error)) ({ data } = await call('', { action: 'line_edit', ...body, confirmLinked: true }));
+    setBusy(false);
+    if (data.ok) { setNote({ kind: 'ok', text: `${data.changed} line${data.changed === 1 ? '' : 's'} changed${data.alsoVendor ? ` (${data.alsoVendor} more from the same vendor)` : ''}${data.taxCreated ? '; a sales tax payment row was made' : ''}${data.taxRemoved ? '; the linked sales tax payment row was removed' : ''}${data.rules ? `; ${data.rules} rule${data.rules === 1 ? '' : 's'} updated for future lines` : ''}.` }); done && done(); setSel([]); load(); onChange(); }
+    else if (!data.needsConfirm) setNote({ kind: 'bad', text: data.error || 'That did not save.' });
+  };
+  if (!v) return <div className="text-zinc-400 text-sm font-bold">Loading...</div>;
+  const t = v.totals; const pages = Math.ceil(t.lines / v.pageSize) || 1;
+  const allIds = v.lines.map((l) => l.id);
+  const catSelect = (val, on, cls = '') => <select value={val} onChange={(e) => on(e.target.value)} className={field + ' ' + cls}><option value="">Schedule C category...</option>{v.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>;
+  return (
+    <div>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <input value={f.q} onChange={(e) => { setPage(0); setF({ ...f, q: e.target.value }); }} placeholder="search text, vendor or amount" className={field + ' w-56'} />
+        <select value={f.account} onChange={(e) => { setPage(0); setF({ ...f, account: e.target.value }); }} className={field}><option value="">All accounts</option><option value="4924">Checking 4924</option><option value="3007">Card 3007</option><option value="3576">Old card 3576</option></select>
+        <select value={f.month} onChange={(e) => { setPage(0); setF({ ...f, month: e.target.value }); }} className={field}><option value="">All months</option>{['2025', '2026', '2027'].flatMap((y) => MONTH.map((m, i) => <option key={y + m} value={`${y}-${String(i + 1).padStart(2, '0')}`}>{m} {y}</option>))}</select>
+        <select value={f.flag} onChange={(e) => { setPage(0); setF({ ...f, flag: e.target.value }); }} className={field}><option value="">All flags</option>{Object.entries(FLAG_LABEL).filter(([k]) => k !== 'review').map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+        {catSelect(f.category, (x) => { setPage(0); setF({ ...f, category: x }); }, 'w-48')}
+        <select value={f.dir} onChange={(e) => { setPage(0); setF({ ...f, dir: e.target.value }); }} className={field}>{DIR_OPTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+        <select value={f.by} onChange={(e) => { setPage(0); setF({ ...f, by: e.target.value }); }} className={field}><option value="">Filed by rule or by hand</option><option value="rule">Filed by a rule</option><option value="hand">Filed by hand</option></select>
+        <DownloadBtn onClick={() => download(`view=filed&${qs()}&csv=1`)} />
+        <button onClick={() => onGoto && onGoto('review')} className={`${btn} bg-white text-zinc-700 border-zinc-300`}>Back to Review</button>
+      </div>
+      <TotalsBar t={{ out: t.out, in: t.in, net: t.net, outLines: '', inLines: '' }} />
+      <div className="text-[11px] text-zinc-500 mb-2">{t.lines} filed line{t.lines === 1 ? '' : 's'} match (All filed lines shows only lines that already have a decision; nothing here is deleted, ever).</div>
+      {sel.length > 0 && (
+        <div className="mb-3 p-3 bg-white rounded-2xl border-2 border-zinc-900 flex flex-wrap items-center gap-2">
+          <b className="text-sm">Change selected ({sel.length})</b>
+          <select value={bulk.flag} onChange={(e) => setBulk({ ...bulk, flag: e.target.value })} className={field}><option value="">(keep flag)</option>{Object.entries(FLAG_LABEL).filter(([k]) => k !== 'review').map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+          {catSelect(bulk.category_id, (x) => setBulk({ ...bulk, category_id: x }), 'w-48')}
+          <input value={bulk.vendor} onChange={(e) => setBulk({ ...bulk, vendor: e.target.value })} placeholder="vendor (keep)" className={field + ' w-32'} />
+          <input value={bulk.note} onChange={(e) => setBulk({ ...bulk, note: e.target.value })} placeholder="note (keep)" className={field + ' w-32'} />
+          <button disabled={busy} onClick={() => send({ ids: sel, ...(bulk.flag ? { flag: bulk.flag } : {}), ...(bulk.category_id ? { category_id: bulk.category_id } : {}), ...(bulk.vendor ? { vendor: bulk.vendor } : {}), ...(bulk.note ? { note: bulk.note } : {}) }, () => setBulk({ flag: '', category_id: '', vendor: '', note: '' }))} className={`${btn} bg-zinc-900 text-white border-zinc-900`}>Apply to selected</button>
+          <button disabled={busy} onClick={() => { if (window.confirm('Send the selected lines back to Review?')) send({ ids: sel, sendBack: true }); }} className={`${btn} bg-white text-zinc-700 border-zinc-300`}>Send back to Review</button>
+          <button onClick={() => setSel([])} className={`${btn} bg-white text-zinc-600 border-zinc-300`}>Clear</button>
+        </div>)}
+      <div className="overflow-x-auto bg-white rounded-2xl border-2 border-zinc-200">
+        <table className="w-full"><thead><tr><th className={th}><input type="checkbox" checked={allIds.length > 0 && allIds.every((i) => sel.includes(i))} onChange={(e) => setSel(e.target.checked ? [...new Set([...sel, ...allIds])] : sel.filter((i) => !allIds.includes(i)))} /></th><th className={th + ' text-left'}>Date</th><th className={th}>Acct</th><th className={th + ' text-left'}>Description</th><th className={th}>Money out</th><th className={th}>Money in</th><th className={th + ' text-left'}>Vendor</th><th className={th + ' text-left'}>Category</th><th className={th + ' text-left'}>Flag</th><th className={th + ' text-left'}>Filed</th><th className={th}></th></tr></thead>
+          <tbody>
+            {v.lines.length === 0 && <tr><td colSpan={11} className="p-4 text-sm text-zinc-400 font-bold">No filed lines match.</td></tr>}
+            {v.lines.map((l) => (<React.Fragment key={l.id}>
+              <tr className="border-t border-zinc-100"><td className={td}><input type="checkbox" checked={sel.includes(l.id)} onChange={(e) => setSel(e.target.checked ? [...sel, l.id] : sel.filter((i) => i !== l.id))} /></td><td className={tdWrap + ' whitespace-nowrap'}>{l.date}</td><td className={td}>{l.account}</td><td className={tdWrap}>{l.description}{l.note ? <div className="text-[10px] text-zinc-400">{l.note}</div> : null}{l.taxPaymentId ? <div className="text-[10px] text-zinc-500">linked: sales tax payment #{l.taxPaymentId}</div> : null}</td><td className={td}>{outCell(l.amount)}</td><td className={td}>{inCell(l.amount)}</td><td className={tdWrap}>{l.vendor || ''}</td><td className={tdWrap}>{catName(l.category_id)}</td><td className={tdWrap}>{FLAG_LABEL[l.flag]}</td><td className={tdWrap}>{l.status === 'auto' ? 'by a rule' : 'by hand'}</td><td className={td}><button className="text-[10px] font-black uppercase text-zinc-700" onClick={() => openEdit(l)}>Edit</button></td></tr>
+              {edit && edit.ids[0] === l.id && edit.ids.length === 1 && (
+                <tr><td colSpan={11} className="p-3 bg-zinc-50 border-t border-zinc-200">
+                  <div className="flex flex-wrap items-end gap-2">
+                    <label className="text-[10px] font-black uppercase text-zinc-500">Flag<select value={edit.flag} onChange={(e) => setEdit({ ...edit, flag: e.target.value })} className={field + ' block font-normal'}>{Object.entries(FLAG_LABEL).filter(([k]) => k !== 'review').map(([k, lab]) => <option key={k} value={k}>{lab}</option>)}</select></label>
+                    <label className="text-[10px] font-black uppercase text-zinc-500">Schedule C category{catSelect(edit.category_id, (x) => setEdit({ ...edit, category_id: x }), 'block font-normal w-56')}</label>
+                    <label className="text-[10px] font-black uppercase text-zinc-500">Vendor<input value={edit.vendor} onChange={(e) => setEdit({ ...edit, vendor: e.target.value })} className={field + ' block w-40 font-normal'} /></label>
+                    <label className="text-[10px] font-black uppercase text-zinc-500 flex-grow">Note<input value={edit.note} onChange={(e) => setEdit({ ...edit, note: e.target.value })} className={field + ' block w-full font-normal'} /></label>
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center gap-4 text-[11px] text-zinc-600">
+                    <label className="flex items-center gap-1"><input type="checkbox" checked={edit.alsoVendor} onChange={(e) => setEdit({ ...edit, alsoVendor: e.target.checked })} /> also change every line from this vendor (same direction)</label>
+                    <label className="flex items-center gap-1"><input type="checkbox" checked={edit.updateRule} onChange={(e) => setEdit({ ...edit, updateRule: e.target.checked })} /> update the rule for future lines</label>
+                    <button disabled={busy} onClick={() => send({ ids: edit.ids, flag: edit.flag, category_id: edit.category_id || null, vendor: edit.vendor, note: edit.note, alsoVendor: edit.alsoVendor, updateRule: edit.updateRule }, () => setEdit(null))} className={`${btn} bg-zinc-900 text-white border-zinc-900`}>Save change</button>
+                    <button disabled={busy} onClick={() => send({ ids: edit.ids, sendBack: true, alsoVendor: edit.alsoVendor }, () => setEdit(null))} className={`${btn} bg-white text-zinc-700 border-zinc-300`}>Send back to Review</button>
+                    <button onClick={() => setEdit(null)} className={`${btn} bg-white text-zinc-600 border-zinc-300`}>Cancel</button>
+                  </div>
+                  <div className="mt-2 text-[11px] text-zinc-500"><b>History:</b> {edit.history === null ? 'loading...' : edit.history.length === 0 ? 'no changes made by hand yet' : edit.history.map((h, i) => <span key={i} className="mr-3">{String(h.at).slice(0, 16).replace('T', ' ')}: {FLAG_LABEL[h.detail.old.flag] || h.detail.old.flag} to {FLAG_LABEL[h.detail.new.flag] || h.detail.new.flag}{h.detail.old.vendor !== h.detail.new.vendor ? ` (vendor ${h.detail.old.vendor || '-'} to ${h.detail.new.vendor || '-'})` : ''}</span>)}</div>
+                </td></tr>)}
+            </React.Fragment>))}
+          </tbody></table>
+      </div>
+      {pages > 1 && <div className="mt-2 flex items-center gap-2 text-[11px]"><button disabled={page === 0} onClick={() => setPage(page - 1)} className={`${btn} bg-white text-zinc-700 border-zinc-300`}>Newer</button>page {page + 1} of {pages}<button disabled={page + 1 >= pages} onClick={() => setPage(page + 1)} className={`${btn} bg-white text-zinc-700 border-zinc-300`}>Older</button></div>}
     </div>
   );
 }

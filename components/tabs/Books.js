@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { RefreshCcw, AlertTriangle, Download } from 'lucide-react';
-import { Statements, Review, BankLines, Spending } from './BooksBank';
+import { Statements, Review, BankLines, Spending, FiledLines } from './BooksBank';
 
 // Books tab (job 1): Sales and Margin by month, the "No cost / check" queue, the sales tax ledger, and the orders left out.
 // Everything is read from the server (/api/books). Shopify is read only. No customer names, emails, phones or addresses exist in this data.
@@ -13,7 +13,7 @@ const btn = 'px-4 py-2 rounded-xl font-black uppercase italic text-[10px] border
 const th = 'px-1.5 py-2 text-[10px] leading-tight font-black uppercase text-zinc-500 text-right align-bottom';
 const td = 'px-1.5 py-1.5 text-xs text-right tabular-nums whitespace-nowrap';
 const tdWrap = 'px-1.5 py-1.5 text-xs text-left align-top';   // free text (jurisdictions, reasons) may wrap
-const SUBS = [['sales', 'Sales and Margin'], ['queue', 'No cost / check'], ['tax', 'Sales tax'], ['types', 'Report types'], ['stm', 'Statements'], ['review', 'Review'], ['bank', 'Bank lines'], ['spend', 'Spending'], ['tests', 'Left out']];
+const SUBS = [['sales', 'Sales and Margin'], ['queue', 'No cost / check'], ['tax', 'Sales tax'], ['types', 'Report types'], ['stm', 'Statements'], ['review', 'Review'], ['filed', 'All filed lines'], ['bank', 'Bank lines'], ['spend', 'Spending'], ['tests', 'Left out']];
 
 export default function Books({ getAuth }) {
   const [sub, setSub] = useState('sales');
@@ -76,8 +76,9 @@ export default function Books({ getAuth }) {
       {sub === 'tax' && <Tax call={call} download={download} tick={tick} setNote={setNote} />}
       {sub === 'types' && <ReportTypes call={call} download={download} tick={tick} setNote={setNote} onChange={() => setTick((t) => t + 1)} />}
       {sub === 'stm' && <Statements call={call} download={download} tick={tick} setNote={setNote} onChange={() => setTick((t) => t + 1)} />}
-      {sub === 'review' && <Review call={call} download={download} tick={tick} setNote={setNote} onChange={() => setTick((t) => t + 1)} />}
-      {sub === 'bank' && <BankLines call={call} download={download} tick={tick} setNote={setNote} onChange={() => setTick((t) => t + 1)} />}
+      {sub === 'review' && <Review call={call} download={download} tick={tick} setNote={setNote} onChange={() => setTick((t) => t + 1)} onGoto={setSub} />}
+      {sub === 'filed' && <FiledLines call={call} download={download} tick={tick} setNote={setNote} onChange={() => setTick((t) => t + 1)} onGoto={setSub} />}
+      {sub === 'bank' && <BankLines call={call} download={download} tick={tick} setNote={setNote} onChange={() => setTick((t) => t + 1)} onGoto={setSub} />}
       {sub === 'spend' && <Spending call={call} download={download} tick={tick} setNote={setNote} />}
       {sub === 'tests' && <Tests call={call} download={download} tick={tick} />}
       <div className="mt-8 text-[10px] text-zinc-400">Not legal or accounting advice. The tool records and reports; your accountant decides the treatment.</div>
@@ -262,7 +263,7 @@ function Tax({ call, download, tick, setNote }) {
         <label className="text-[10px] font-black uppercase text-zinc-500 flex-grow">Note<input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} className="block w-full p-2 rounded-lg border border-zinc-300 text-sm font-normal" /></label>
         <button className={`${btn} bg-zinc-900 text-white border-zinc-900`} onClick={async () => { const { data } = await call('', { action: 'add_tax_payment', ...f }); if (data.ok) { setNote({ kind: 'ok', text: 'Payment saved.' }); setF({ paidDate: '', period: '', amount: '', note: '' }); load(); } else setNote({ kind: 'bad', text: data.error }); }}>Add payment</button>
       </div>
-      {v.payments.map((p) => <div key={p.id} className="py-1 text-sm flex gap-4 border-b border-zinc-100"><span>{p.paid_date}</span><span>{p.period}</span><b>{numMoney(p.amount)}</b><span className="text-zinc-500 flex-grow">{p.note}</span><button className="text-[10px] font-black uppercase text-red-700" onClick={async () => { if (window.confirm('Remove this payment record?')) { await call('', { action: 'delete_tax_payment', id: p.id }); load(); } }}>Remove</button></div>)}
+      {v.payments.map((p) => <div key={p.id} className="py-1 text-sm flex gap-4 border-b border-zinc-100 items-center"><span>{p.paid_date}</span>{p.period === 'to set' ? <PeriodBox id={p.id} call={call} onSaved={load} setNote={setNote} /> : <span>{p.period}</span>}<b>{numMoney(p.amount)}</b><span className="text-zinc-500 flex-grow">{p.note}</span><button className="text-[10px] font-black uppercase text-red-700" onClick={async () => { if (window.confirm('Remove this payment record?')) { await call('', { action: 'delete_tax_payment', id: p.id }); load(); } }}>Remove</button></div>)}
     </div>
   );
 }
@@ -327,6 +328,12 @@ function ReportTypes({ call, download, tick, setNote, onChange }) {
       <div className="mt-3 text-[11px] text-zinc-500">A line's report type is the first matching row (product number, then handle, then vendor + title words, then hand-typed title), else the store's own product type, else Unmapped. Editing a row regroups all history at once; nothing is sent to Shopify.</div>
     </div>
   );
+}
+
+// a payment made from a bank line starts with the period "to set"; Jerry types it here (for example 2027-Q1)
+function PeriodBox({ id, call, onSaved, setNote }) {
+  const [val, setVal] = useState('');
+  return (<span className="flex items-center gap-1"><input value={val} onChange={(e) => setVal(e.target.value)} placeholder="period, e.g. 2026-Q1" className="w-36 p-1 rounded border border-amber-400 text-xs" /><button className="text-[10px] font-black uppercase text-zinc-700" onClick={async () => { const { data } = await call('', { action: 'tax_payment_period', id, period: val }); if (data.ok) { setNote({ kind: 'ok', text: 'Period saved.' }); onSaved(); } else setNote({ kind: 'bad', text: data.error || 'That did not save.' }); }}>Set</button></span>);
 }
 
 function Tests({ call, download, tick }) {
