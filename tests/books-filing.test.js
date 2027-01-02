@@ -107,3 +107,9 @@ test('handler: page data, Apply changes only that line through the edit path and
   const csv = await filingGet({ view: 'filing_check', query: { csv: '1' }, bank, filing }); assert.match(csv.csv, /check_name/);
   assert.equal(await filingGet({ view: 'nope', query: {}, bank, filing }), null);
 });
+
+test('D: payments on a card paid from an outside account are not listed as unpaired', () => {
+  const lone = L({ account: '3007', description: 'PAYMENT: THANK YOU', amount: 200, flag: 'card_payment' });
+  assert.ok(find(runChecks({ lines: [lone] }), 'D', lone.id));
+  assert.ok(!find(runChecks({ lines: [lone], outsideCards: ['3007'] }), 'D', lone.id));
+});
