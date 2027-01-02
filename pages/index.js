@@ -2603,11 +2603,19 @@ return { isValid: missing.length === 0, missingFields: missing };
           <div className="font-black italic text-xl text-white tracking-tighter uppercase">Ops Dashboard</div>
         </div>
         <nav className="space-y-1 flex-grow">
-          <SidebarLink icon={<Package size={18}/>} label="Vendor Watcher" active={activeTab === 'vendors'} onClick={() => setActiveTab('vendors')} />
-          <SidebarLink icon={<RefreshCcw size={18}/>} label="BTI Sync" active={activeTab === 'bti_sync'} onClick={() => setActiveTab('bti_sync')} />
-          <SidebarLink icon={<Package size={18}/>} label="Own-component orders" active={activeTab === 'own_orders'} onClick={() => setActiveTab('own_orders')} />
-          <SidebarLink icon={<DollarSign size={18}/>} label="Currency Pricing" active={activeTab === 'currency_pricing'} onClick={() => setActiveTab('currency_pricing')} />
           <SidebarLink icon={<BarChart size={18}/>} label="Books" active={activeTab === 'books'} onClick={() => setActiveTab('books')} />
+          <SidebarLink icon={<RefreshCcw size={18}/>} label="BTI Sync" active={activeTab === 'bti_sync'} onClick={() => setActiveTab('bti_sync')} />
+          <SidebarLink 
+             icon={<Database size={18}/>} 
+             label="Component Library" 
+             active={activeTab === 'component_library'} 
+             onClick={() => setActiveTab('component_library')} 
+             badge={Object.keys(syncMismatches).length > 0 ? "!" : null}
+          />
+          <SidebarLink icon={<DollarSign size={18}/>} label="Currency Pricing" active={activeTab === 'currency_pricing'} onClick={() => setActiveTab('currency_pricing')} />
+          <SidebarLink icon={<Volume2 size={18}/>} label="Hub Sound" active={activeTab === 'hub_sound'} onClick={() => setActiveTab('hub_sound')} />
+          <SidebarLink icon={<Layers size={18}/>} label="Order Sheet" active={activeTab === 'order_sheet'} onClick={() => setActiveTab('order_sheet')} />
+          <SidebarLink icon={<Package size={18}/>} label="Own-component orders" active={activeTab === 'own_orders'} onClick={() => setActiveTab('own_orders')} />
           <SidebarLink 
             icon={<Beaker size={18}/>} 
             label="Product Lab" 
@@ -2652,16 +2660,8 @@ return { isValid: missing.length === 0, missingFields: missing };
              </div>
           )}
           <SidebarLink icon={<ShieldCheck size={18}/>} label="Shop Health" active={resolveTab(activeTab) === 'shop_health'} onClick={() => setActiveTab('shop_health')} />
-          <SidebarLink icon={<Layers size={18}/>} label="Order Sheet" active={activeTab === 'order_sheet'} onClick={() => setActiveTab('order_sheet')} />
-          <SidebarLink icon={<Volume2 size={18}/>} label="Hub Sound" active={activeTab === 'hub_sound'} onClick={() => setActiveTab('hub_sound')} />
           <SidebarLink icon={<ImageIcon size={18}/>} label="Social" active={activeTab === 'social'} onClick={() => setActiveTab('social')} />
-          <SidebarLink 
-             icon={<Database size={18}/>} 
-             label="Component Library" 
-             active={activeTab === 'component_library'} 
-             onClick={() => setActiveTab('component_library')} 
-             badge={Object.keys(syncMismatches).length > 0 ? "!" : null}
-          />
+          <SidebarLink icon={<Package size={18}/>} label="Vendor Watcher" active={activeTab === 'vendors'} onClick={() => setActiveTab('vendors')} />
         </nav>
         <div className="relative mt-auto border-t border-zinc-800 pt-6">
            {showUserMenu && (

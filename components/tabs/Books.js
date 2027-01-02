@@ -12,7 +12,7 @@ const btn = 'px-4 py-2 rounded-xl font-black uppercase italic text-[10px] border
 const th = 'px-1.5 py-2 text-[10px] leading-tight font-black uppercase text-zinc-500 text-right align-bottom';
 const td = 'px-1.5 py-1.5 text-xs text-right tabular-nums whitespace-nowrap';
 const tdWrap = 'px-1.5 py-1.5 text-xs text-left align-top';   // free text (jurisdictions, reasons) may wrap
-const SUBS = [['sales', 'Sales and Margin'], ['queue', 'No cost / check'], ['tax', 'Sales tax'], ['tests', 'Left out']];
+const SUBS = [['sales', 'Sales and Margin'], ['queue', 'No cost / check'], ['tax', 'Sales tax'], ['types', 'Report types'], ['tests', 'Left out']];
 
 export default function Books({ getAuth }) {
   const [sub, setSub] = useState('sales');
@@ -73,6 +73,7 @@ export default function Books({ getAuth }) {
       {sub === 'sales' && <Sales call={call} download={download} tick={tick} setNote={setNote} />}
       {sub === 'queue' && <Queue call={call} download={download} tick={tick} setNote={setNote} onChange={() => setTick((t) => t + 1)} />}
       {sub === 'tax' && <Tax call={call} download={download} tick={tick} setNote={setNote} />}
+      {sub === 'types' && <ReportTypes call={call} download={download} tick={tick} setNote={setNote} onChange={() => setTick((t) => t + 1)} />}
       {sub === 'tests' && <Tests call={call} download={download} tick={tick} />}
       <div className="mt-8 text-[10px] text-zinc-400">Not legal or accounting advice. The tool records and reports; your accountant decides the treatment.</div>
     </div>
@@ -225,6 +226,68 @@ function Tax({ call, download, tick, setNote }) {
         <button className={`${btn} bg-zinc-900 text-white border-zinc-900`} onClick={async () => { const { data } = await call('', { action: 'add_tax_payment', ...f }); if (data.ok) { setNote({ kind: 'ok', text: 'Payment saved.' }); setF({ paidDate: '', period: '', amount: '', note: '' }); load(); } else setNote({ kind: 'bad', text: data.error }); }}>Add payment</button>
       </div>
       {v.payments.map((p) => <div key={p.id} className="py-1 text-sm flex gap-4 border-b border-zinc-100"><span>{p.paid_date}</span><span>{p.period}</span><b>{numMoney(p.amount)}</b><span className="text-zinc-500 flex-grow">{p.note}</span><button className="text-[10px] font-black uppercase text-red-700" onClick={async () => { if (window.confirm('Remove this payment record?')) { await call('', { action: 'delete_tax_payment', id: p.id }); load(); } }}>Remove</button></div>)}
+    </div>
+  );
+}
+
+const KIND_LABEL = { product_id: 'Product number', handle: 'Handle', vendor_title: 'Vendor + title words', custom_title: 'Hand-typed line title' };
+
+// Report types: which group each product or hand-typed line belongs to in the Books reports. Used ONLY here; the store's product type is never changed.
+function ReportTypes({ call, download, tick, setNote, onChange }) {
+  const [year, setYear] = useState(String(new Date().getFullYear() - 1));
+  const [v, setV] = useState(null);
+  const [pick, setPick] = useState({});   // unmapped key -> type typed
+  const [edit, setEdit] = useState(null); // row being edited or added: { id?, match_kind, match_value, match_vendor, report_type, note }
+  const load = useCallback(async () => { const { ok, data } = await call(`view=report_types&year=${year}`); if (ok) setV(data); else setNote({ kind: 'bad', text: data.error || 'Could not load.' }); }, [call, year, setNote]);
+  useEffect(() => { setV(null); load(); }, [load, tick]);
+  if (!v) return <div className="text-zinc-400 text-sm font-bold">Loading...</div>;
+  const save = async (row) => { const { data } = await call('', { action: 'save_report_type', ...row }); if (data.ok) { setNote({ kind: 'ok', text: 'Saved. The reports regroup at once.' }); setEdit(null); load(); onChange(); return true; } setNote({ kind: 'bad', text: data.error || 'That did not save.' }); return false; };
+  const mapIt = async (g) => { const type = (pick[g.key] || '').trim(); if (!type) return; const ok = await save(g.productId ? { match_kind: 'product_id', match_value: String(g.productId), report_type: type } : { match_kind: 'custom_title', match_value: g.title, report_type: type }); if (ok) setPick((x) => { const n = { ...x }; delete n[g.key]; return n; }); };
+  const field = 'p-1.5 rounded-lg border border-zinc-300 text-xs';
+  return (
+    <div>
+      <datalist id="known-types">{v.knownTypes.map((t) => <option key={t} value={t} />)}</datalist>
+      {v.missingTable && <div className="mb-4 p-3 rounded-xl text-sm font-bold bg-amber-50 text-amber-900 border border-amber-300">The Report types table does not exist yet. Run sql/books_002_report_types.sql once in Supabase (SQL Editor). Until then the reports use the store's own product types.</div>}
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <select value={year} onChange={(e) => setYear(e.target.value)} className="p-2 rounded-xl border border-zinc-300 text-sm font-bold">{[0, 1, 2].map((i) => <option key={i}>{new Date().getFullYear() + 1 - i}</option>)}</select>
+        <DownloadBtn onClick={() => download(`view=report_types&year=${year}&csv=rules`)} label="Mapping CSV" />
+        <DownloadBtn onClick={() => download(`view=report_types&year=${year}&csv=unmapped`)} label="Unmapped CSV" />
+      </div>
+      <h3 className="text-sm font-black uppercase text-zinc-700 mb-2">Unmapped in {year}: {v.unmappedLines} line{v.unmappedLines === 1 ? '' : 's'}, {cents(v.unmappedSales)} of sales</h3>
+      <div className="overflow-x-auto bg-white rounded-2xl border-2 border-zinc-200 mb-6">
+        <table className="w-full"><thead><tr><th className={th + ' text-left'}>Product or line</th><th className={th + ' text-left'}>Vendor</th><th className={th}>Lines</th><th className={th}>Units</th><th className={th}>Sales</th><th className={th + ' text-left'}>Report type</th><th className={th}></th></tr></thead>
+          <tbody>
+            {v.unmapped.length === 0 && <tr><td colSpan={7} className="p-4 text-sm text-zinc-400 font-bold">Nothing is unmapped. Every line has a report type.</td></tr>}
+            {v.unmapped.map((g) => (
+              <tr key={g.key} className="border-t border-zinc-100"><td className={tdWrap + ' font-bold'}>{g.title}{g.productId ? '' : ' (typed by hand)'}</td><td className={tdWrap}>{g.vendor || ''}</td><td className={td}>{g.lines}</td><td className={td}>{g.units}</td><td className={td}>{cents(g.sales)}</td>
+                <td className={tdWrap}><input list="known-types" value={pick[g.key] || ''} onChange={(e) => setPick((x) => ({ ...x, [g.key]: e.target.value }))} placeholder="type or pick" className={field + ' w-56'} /></td>
+                <td className={td}><button disabled={!(pick[g.key] || '').trim()} onClick={() => mapIt(g)} className={`${btn} bg-zinc-900 text-white border-zinc-900`}>Map</button></td></tr>))}
+          </tbody></table>
+      </div>
+      <div className="flex items-center gap-3 mb-2"><h3 className="text-sm font-black uppercase text-zinc-700">Mapping ({v.rules.length} rows)</h3>
+        <button className={`${btn} bg-white text-zinc-700 border-zinc-300`} onClick={() => setEdit({ match_kind: 'product_id', match_value: '', match_vendor: '', report_type: '', note: '' })}>Add a row</button></div>
+      {edit && (
+        <div className="p-3 bg-white rounded-2xl border-2 border-zinc-300 mb-3 flex flex-wrap items-end gap-2">
+          <label className="text-[10px] font-black uppercase text-zinc-500">Matches<select value={edit.match_kind} onChange={(e) => setEdit({ ...edit, match_kind: e.target.value })} className={field + ' block font-normal'}>{Object.entries(KIND_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+          <label className="text-[10px] font-black uppercase text-zinc-500">{edit.match_kind === 'product_id' ? 'Product number' : edit.match_kind === 'handle' ? 'Handle' : 'Title words'}<input value={edit.match_value} onChange={(e) => setEdit({ ...edit, match_value: e.target.value })} className={field + ' block w-56 font-normal'} /></label>
+          {edit.match_kind === 'vendor_title' && <label className="text-[10px] font-black uppercase text-zinc-500">Vendor<input value={edit.match_vendor || ''} onChange={(e) => setEdit({ ...edit, match_vendor: e.target.value })} className={field + ' block w-36 font-normal'} /></label>}
+          <label className="text-[10px] font-black uppercase text-zinc-500">Report type<input list="known-types" value={edit.report_type} onChange={(e) => setEdit({ ...edit, report_type: e.target.value })} className={field + ' block w-56 font-normal'} /></label>
+          <label className="text-[10px] font-black uppercase text-zinc-500 flex-grow">Note<input value={edit.note || ''} onChange={(e) => setEdit({ ...edit, note: e.target.value })} className={field + ' block w-full font-normal'} /></label>
+          <button className={`${btn} bg-zinc-900 text-white border-zinc-900`} onClick={() => save(edit)}>{edit.id ? 'Save row' : 'Add row'}</button>
+          <button className={`${btn} bg-white text-zinc-600 border-zinc-300`} onClick={() => setEdit(null)}>Cancel</button>
+        </div>)}
+      <div className="overflow-x-auto bg-white rounded-2xl border-2 border-zinc-200">
+        <table className="w-full"><thead><tr><th className={th + ' text-left'}>Matches</th><th className={th + ' text-left'}>Value</th><th className={th + ' text-left'}>Report type</th><th className={th}>On</th><th className={th}>Lines {year}</th><th className={th}>Units</th><th className={th}>Sales {year}</th><th className={th + ' text-left'}>What it matches</th><th className={th}></th></tr></thead>
+          <tbody>
+            {v.rules.map((r) => (
+              <tr key={r.id} className={`border-t border-zinc-100 align-top ${r.active ? '' : 'opacity-50'}`}><td className={tdWrap}>{KIND_LABEL[r.match_kind]}</td><td className={tdWrap}>{r.match_value}{r.match_vendor ? ' (' + r.match_vendor + ')' : ''}</td><td className={tdWrap + ' font-bold'}>{r.report_type}</td>
+                <td className={td}><input type="checkbox" checked={r.active} onChange={async (e) => { await call('', { action: 'toggle_report_type', id: r.id, active: e.target.checked }); load(); onChange(); }} /></td>
+                <td className={td}>{r.matches.lines}</td><td className={td}>{r.matches.units}</td><td className={td}>{cents(r.matches.sales)}</td>
+                <td className={tdWrap + ' text-[11px] text-zinc-600'}>{r.matches.products.join(', ') || (r.note || 'no lines this year')}</td>
+                <td className={td}><button className="text-[10px] font-black uppercase text-zinc-700" onClick={() => setEdit({ id: r.id, match_kind: r.match_kind, match_value: r.match_value, match_vendor: r.match_vendor || '', report_type: r.report_type, note: r.note || '', active: r.active })}>Edit</button></td></tr>))}
+          </tbody></table>
+      </div>
+      <div className="mt-3 text-[11px] text-zinc-500">A line's report type is the first matching row (product number, then handle, then vendor + title words, then hand-typed title), else the store's own product type, else Unmapped. Editing a row regroups all history at once; nothing is sent to Shopify.</div>
     </div>
   );
 }

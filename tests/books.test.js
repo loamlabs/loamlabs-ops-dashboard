@@ -46,6 +46,7 @@ function fakeStore(init = {}) {
         async loadRange(from, to) { return { orders: Object.values(s.orders).filter((o) => o.order_date >= from && o.order_date <= to), lines: Object.values(s.lines).filter((l) => l.order_date >= from && l.order_date <= to), taxes: s.taxes.filter((t) => t.order_date >= from && t.order_date <= to), refunds: Object.values(s.refunds).filter((r) => r.refund_date >= from && r.refund_date <= to) }; },
         async loadPayments() { return s.payments || []; },
         async loadQueueLines() { return Object.values(s.lines).filter((l) => !l.excluded && (['missing', 'estimated_margin'].includes(l.cost_source) || l.needs_check)); },
+        async loadReportTypes() { return { rules: s.rt || [], missing: false }; },
         async loadExcludedOrders() { return Object.values(s.orders).filter((o) => o.test_order || o.cancelled || o.excluded_reason); },
         async findLines({ handle, title, lineIds, onlyQueue, fromMonth }) {
             return Object.values(s.lines).filter((l) => !l.excluded && (lineIds ? lineIds.includes(l.shopify_line_id) : (handle ? l.product_handle === handle : (!l.product_handle && l.product_title === title))) && (!onlyQueue || ['missing', 'estimated_margin'].includes(l.cost_source) || l.needs_check) && (!fromMonth || l.order_date >= fromMonth + '-01'));
@@ -456,4 +457,113 @@ test('Books layout: full width, tight wrapping headers, numbers that never wrap,
     assert.ok(tables.length >= 5 && wrappers.length >= tables.length, 'every table sits in a wrapper that scrolls only when it must');
     for (const col of ['Orders', 'Gross sales', 'Discounts', 'Returns', 'Net sales', 'Shipping charged', 'Tax collected (not revenue)', 'Revenue', 'Cost of items sold', 'Gross profit']) assert.ok(src.includes(col), col);
     assert.ok(src.includes('>Margin<') && src.includes('>Estimated costs<'));
+});
+
+// ---------- job 2: report types + sidebar order ----------
+const RT = require('../lib/books/report-types');
+const SEEDJS = require('../lib/books/report-types-seed');
+const ln = (o) => ({ shopify_line_id: o.id || 1, shopify_order_id: 1, order_number: '#1', order_date: '2026-06-10', product_id: o.pid ?? null, product_handle: o.handle ?? null, vendor: o.vendor ?? null, product_title: o.title ?? 'Item', product_type: o.type ?? null, quantity: o.qty ?? 1, unit_price: String(o.price ?? 100), line_discount: '0.00', unit_cost_at_sale: String(o.cost ?? 40), cost_source: 'shopify', excluded: false, test_order: false });
+test('report type: most specific row wins (product number, handle, vendor + title, hand-typed title), then the store type, then Unmapped', () => {
+    const rules = [
+        { id: 1, match_kind: 'custom_title', match_value: 'hub', report_type: 'T-custom', active: true },
+        { id: 2, match_kind: 'vendor_title', match_vendor: 'Acme', match_value: 'hub', report_type: 'T-vendor', active: true },
+        { id: 3, match_kind: 'handle', match_value: 'hub-a', report_type: 'T-handle', active: true },
+        { id: 4, match_kind: 'product_id', match_value: '777', report_type: 'T-id', active: true },
+    ];
+    const full = ln({ pid: 777, handle: 'hub-a', vendor: 'Acme', title: 'Acme Hub A', type: 'Store Type' });
+    assert.equal(RT.resolveReportType(full, rules).type, 'T-id');
+    assert.equal(RT.resolveReportType({ ...full, product_id: 778 }, rules).type, 'T-handle');
+    assert.equal(RT.resolveReportType({ ...full, product_id: 778, product_handle: 'x' }, rules).type, 'T-vendor');
+    assert.equal(RT.resolveReportType({ ...full, product_id: 778, product_handle: 'x', vendor: 'Other' }, rules).type, 'Store Type');   // custom rows never match a line that has a product
+    assert.equal(RT.resolveReportType(ln({ title: 'Hand typed hub line' }), rules).type, 'T-custom');   // no product: custom title matches
+    assert.deepEqual(RT.resolveReportType(ln({ pid: 5, title: 'Thing' }), rules), { type: 'Unmapped', source: 'unmapped', ruleId: null });
+    assert.equal(RT.resolveReportType(full, rules.map((r) => (r.id === 4 ? { ...r, active: false } : r))).type, 'T-handle');   // turned off
+    assert.equal(RT.resolveReportType(ln({ title: 'HUB', type: '' }), rules).source, 'mapping');   // case-insensitive
+});
+test('report type rows are checked in plain words', () => {
+    assert.equal(RT.cleanRule({ match_kind: 'product_id', match_value: 'abc', report_type: 'X' }).ok, false);
+    assert.equal(RT.cleanRule({ match_kind: 'vendor_title', match_value: 'x', report_type: 'X' }).ok, false);
+    assert.equal(RT.cleanRule({ match_kind: 'handle', match_value: 'h', report_type: '' }).ok, false);
+    assert.equal(RT.cleanRule({ match_kind: 'handle', match_value: 'h', report_type: 'unmapped' }).ok, false);
+    assert.equal(RT.cleanRule({ match_kind: 'nope', match_value: 'h', report_type: 'X' }).ok, false);
+    assert.equal(RT.cleanRule({ match_kind: 'handle', match_value: 'h', report_type: 'Tires' }).ok, true);
+});
+test('starting mapping: the SQL file holds exactly the seed rows, is idempotent, and only uses names from the audit', () => {
+    const sql = fs.readFileSync(path.join(__dirname, '..', 'sql', 'books_002_report_types.sql'), 'utf8');
+    assert.ok(sql.includes(SEEDJS.seedSql())); assert.match(sql, /create table if not exists public\.books_report_types/); assert.match(sql, /enable row level security/); assert.ok(!/drop\s+table/i.test(sql));
+    assert.equal((sql.match(/insert into public\.books_report_types/g) || []).length, SEEDJS.SEED.length);
+    for (const bad of ['email', 'phone', 'street', 'first_name']) assert.ok(!sql.toLowerCase().includes(bad));
+    const types = new Set(SEEDJS.SEED.map((r) => r.report_type));
+    for (const t of SEEDJS.NEW_TYPES) assert.ok(types.has(t), t);
+    assert.ok(!types.has('Unmapped'));
+});
+test('starting mapping matches the 2026 no-type products and hand-typed lines', () => {
+    const rules = SEEDJS.SEED.map((r, i) => ({ id: i + 1, active: true, ...r }));
+    const T = (l) => RT.resolveReportType(l, rules);
+    assert.equal(T(ln({ pid: 8764684206387, type: '' })).type, 'Rims (multiple sizes)');
+    assert.equal(T(ln({ pid: 9737495216435, type: '' })).type, 'Spoke Nipples');
+    assert.equal(T(ln({ pid: 9920893157683, type: '' })).type, 'Disc Brake Rotors');
+    for (const [title, type] of [['Reserve 57|64 Tune hubs/Carbon spokes', 'Hand Built Wheelsets'], ['SRAM XX DH Eagle AXS T-Type, 7sp RD, Black', 'Drivetrain'], ['XX T-Type Chain', 'Drivetrain'], ['POD Ultimate Controller', 'Drivetrain'], ['Hope Pro5 Front Hub - 6-Bolt - 12x100mm', 'Mountain Hubs'], ['DT Swiss 350 6-Bolt Front Hub 15x100mm w/ DT Swiss 100 mm Q/R Kit', 'Mountain Hubs'], ['Spoke Nipple Washers', 'Spoke Nipples'], ['Shipping', 'Non-product lines'], ['wheel build shipping', 'Non-product lines'], ['Shipping for items that went to wrong address', 'Non-product lines'], ['return', 'Non-product lines'], ['Substituting DT Swiss 180 hubset (non-DICUT) - $100 discount', 'Non-product lines'], ['Wheelset repair', 'Non-product lines'], ['Customer providing hubs, spokes and spoke nipples.', 'Non-product lines'], ['Reserve 99 warranty rim replacement and rebuild', 'Non-product lines'], ['Berd spoke/hub insert restock fee', 'Hub Parts & Accessories'], ['SRAM Battery Charger', 'Drivetrain'], ['SRAM XS-797 XX DH T-Type 7sp Cassette 10-24t Slim XD Silver', 'Drivetrain']]) assert.equal(T(ln({ title })).type, type, title);
+});
+test('editing the mapping regroups at once; the product type table keeps the same totals (no type row gone)', () => {
+    const orders = [{ shopify_order_id: 1, order_date: '2026-06-10', gross_sales: '0', discounts: '0', shipping_charged: '0', tax_collected: '0', test_order: false, cancelled: false }];
+    const lines = [ln({ id: 1, pid: 11, title: 'Widget', price: 100, qty: 2, cost: 30 }), ln({ id: 2, title: 'Shipping', price: 0, qty: 1 }), ln({ id: 3, pid: 12, title: 'Gadget', type: 'Suspension', price: 50, qty: 1, cost: 20 })];
+    const before = R.buildByType({ orders, lines, refunds: [] }, ['2026-06']);
+    assert.deepEqual(Object.keys(before).sort(), ['(no type)', 'Suspension']);
+    const total = (t) => Object.values(t).reduce((s, r) => ({ gross: s.gross + r.gross, net: s.net + r.net, cogs: s.cogs + r.cogs, units: s.units + r.units }), { gross: 0, net: 0, cogs: 0, units: 0 });
+    let rules = [{ id: 1, match_kind: 'product_id', match_value: '11', report_type: 'Tires', active: true }];
+    let after = R.buildByType({ orders, lines, refunds: [] }, ['2026-06'], RT.makeTypeOf(rules));
+    assert.deepEqual(total(after), total(before));
+    assert.ok(after.Tires && after.Unmapped && !after['(no type)']);
+    rules = rules.concat([{ id: 2, match_kind: 'custom_title', match_value: 'shipping', report_type: 'Non-product lines', active: true }]);
+    after = R.buildByType({ orders, lines, refunds: [] }, ['2026-06'], RT.makeTypeOf(rules));
+    assert.deepEqual(Object.keys(after).sort(), ['Non-product lines', 'Suspension', 'Tires']); assert.deepEqual(total(after), total(before));
+    rules = rules.map((r) => (r.id === 1 ? { ...r, report_type: 'Spoke Nipples' } : r));   // edit: history regroups, no re-read
+    assert.ok(R.buildByType({ orders, lines, refunds: [] }, ['2026-06'], RT.makeTypeOf(rules))['Spoke Nipples']);
+});
+test('report types page and actions: unmapped list, previews, add / edit / turn off, audit, CSV, missing table', async () => {
+    const store = fakeStore({ state: { initialDone: true, lastSyncedAt: '2027-01-01T00:00:00Z' } });
+    store.rt = [];
+    store.loadReportTypes = async () => ({ rules: store.rt, missing: store.rtMissing === true });
+    store.saveReportType = async (id, row) => { if (id) { Object.assign(store.rt.find((r) => r.id === id), row); return store.rt.find((r) => r.id === id); } const r = { id: store.rt.length + 1, ...row }; store.rt.push(r); return r; };
+    store.setReportTypeActive = async (id, a) => { store.rt.find((r) => r.id === id).active = a; };
+    await runSync({ store, gql: gqlFor([[orderNode({ id: 600, createdAt: '2027-02-03T15:00:00Z', lines: [{ handle: 'thing', pid: 424242, title: 'Thing', type: '', price: 100, cost: 10 }, { noProduct: true, title: 'Shipping', price: 0 }] })]]), now: NOW });
+    for (const l of Object.values(store.lines)) l.product_type = '';
+    const h = { 'x-dashboard-auth': 'dash-pass' };
+    const get = (q) => handle({ method: 'GET', query: q, headers: h, env, store, now: NOW });
+    let v = (await get({ view: 'report_types', year: '2027' })).json;
+    assert.equal(v.unmapped.length, 2); assert.equal(v.unmappedLines, 2);
+    const post = (b) => handle({ method: 'POST', body: b, headers: h, env, store, now: NOW });
+    assert.equal((await post({ action: 'save_report_type', match_kind: 'product_id', match_value: 'x', report_type: 'Tires' })).status, 400);
+    assert.equal((await post({ action: 'save_report_type', match_kind: 'product_id', match_value: '424242', report_type: 'Tires' })).status, 200);
+    assert.equal((await post({ action: 'save_report_type', match_kind: 'custom_title', match_value: 'Shipping', report_type: 'Non-product lines' })).status, 200);
+    v = (await get({ view: 'report_types', year: '2027' })).json;
+    assert.equal(v.unmapped.length, 0); assert.equal(v.rules.find((r) => r.match_value === '424242').matches.lines, 1); assert.deepEqual(v.rules.find((r) => r.match_value === '424242').matches.products, ['Thing']);
+    const sales = (await get({ view: 'sales', year: '2027' })).json;
+    assert.deepEqual(Object.keys(sales.types).sort(), ['Non-product lines', 'Tires']);
+    await post({ action: 'save_report_type', id: 1, match_kind: 'product_id', match_value: '424242', report_type: 'Spoke Nipples' });
+    assert.ok((await get({ view: 'sales', year: '2027' })).json.types['Spoke Nipples']);
+    await post({ action: 'toggle_report_type', id: 1, active: false });
+    assert.equal((await get({ view: 'sales', year: '2027' })).json.types.Unmapped.units, 1);
+    assert.ok(store.auditRows.some((a) => a.action === 'add_report_type') && store.auditRows.some((a) => a.action === 'edit_report_type') && store.auditRows.some((a) => a.action === 'toggle_report_type'));
+    assert.ok((await get({ view: 'report_types', year: '2027', csv: 'rules' })).csv.startsWith('kind,match,vendor,report_type'));
+    assert.ok((await get({ view: 'report_types', year: '2027', csv: 'unmapped' })).csv.startsWith('product,vendor,handle'));
+    store.rtMissing = true; store.rt = [];
+    assert.equal((await get({ view: 'report_types', year: '2027' })).json.missingTable, true);
+    assert.equal((await get({ view: 'sales', year: '2027' })).status, 200);   // reports still work without the table
+    assert.equal((await handle({ method: 'POST', body: { action: 'save_report_type', match_kind: 'handle', match_value: 'h', report_type: 'X' }, headers: { authorization: 'Bearer cron-pass' }, env, store })).status, 403);
+});
+test('privacy: the report types table and page hold no customer fields', () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'lib', 'books', 'report-types.js'), 'utf8') + fs.readFileSync(path.join(__dirname, '..', 'lib', 'books', 'report-types-seed.js'), 'utf8');
+    for (const bad of ['email', 'phone', 'address', 'first_name']) assert.ok(!src.toLowerCase().includes(bad), bad);
+});
+test('the ops dashboard left menu is in alphabetical order, and the tab that opens first is unchanged', () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'pages', 'index.js'), 'utf8');
+    const nav = src.slice(src.indexOf('<nav className="space-y-1 flex-grow">'), src.indexOf('</nav>', src.indexOf('<nav className="space-y-1 flex-grow">')));
+    const labels = [...nav.matchAll(/label="([^"]+)"/g)].map((m) => m[1]);
+    assert.deepEqual(labels, ['Books', 'BTI Sync', 'Component Library', 'Currency Pricing', 'Hub Sound', 'Order Sheet', 'Own-component orders', 'Product Lab', 'Shop Health', 'Social', 'Vendor Watcher']);
+    assert.deepEqual([...labels].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase())), labels);
+    assert.match(src, /const \[activeTab, setActiveTab\] = useState\('vendors'\);/);
+    for (const tab of ['vendors', 'bti_sync', 'own_orders', 'currency_pricing', 'books', 'product_lab', 'order_sheet', 'hub_sound', 'social', 'component_library']) assert.ok(nav.includes(`'${tab}'`), tab);
+    assert.ok(nav.includes("resolveTab(activeTab) === 'shop_health'"));
 });
