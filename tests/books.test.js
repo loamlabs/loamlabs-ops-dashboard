@@ -380,3 +380,18 @@ test('if the ship-to state is protected customer data, orders are read without i
     assert.equal(out.ok, true); assert.deepEqual(seen, [true, false]); assert.match(out.warnings.join(' '), /Ship-to state/);
     assert.equal(store.taxes[0].collected_by, 'marketplace_withheld');
 });
+
+test('quantity is as ordered (currentQuantity drops refunded units, refunds are counted on their own); order-level discounts and current shipping are used', () => {
+    const n = orderNode({ id: 200, lines: [{ price: 100, qty: 2, cost: 10 }], ship: 25, total: 200 });
+    n.lineItems.nodes[0].currentQuantity = 0;   // the unit was refunded later
+    n.currentShippingPriceSet = M(0);           // shipping removed by an order edit
+    n.totalDiscountsSet = M(30);                // a discount not spread over the lines
+    const m = S.mapOrder(n);
+    assert.equal(m.lines[0].quantity, 2); assert.equal(m.order.gross_cents, 20000);
+    assert.equal(m.order.shipping_cents, 0); assert.equal(m.order.discounts_cents, 3000);
+});
+test('"Re-read all orders" resets the sync to the beginning and is audited', async () => {
+    const store = fakeStore({ state: { initialDone: true, lastSyncedAt: '2027-02-01T00:00:00Z', run: { mode: 'updated' } } });
+    const out = await handle({ method: 'POST', body: { action: 'resync_all' }, headers: { 'x-dashboard-auth': 'dash-pass' }, env, store });
+    assert.equal(out.status, 200); assert.equal(store.state.initialDone, false); assert.equal(store.state.run, null); assert.equal(store.auditRows.at(-1).action, 'resync_all');
+});
