@@ -233,9 +233,9 @@ function Tests({ call, download, tick }) {
   if (!v) return <div className="text-zinc-400 text-sm font-bold">Loading...</div>;
   return (
     <div>
-      <div className="mb-3 flex items-center gap-3"><div className="text-sm text-zinc-700">These orders are left out of every total. Test orders (discount code "test", order numbers #1457 to #1460, tag "test") and cancelled or voided orders.</div><DownloadBtn onClick={() => download('view=tests&csv=1')} /></div>
+      <div className="mb-3 flex items-center gap-3"><div className="text-sm text-zinc-700">These orders are left out of every total. Test orders (discount code "test", order numbers #1457 to #1460, tag "test") and cancelled or voided orders. A cancelled order where you kept some money is counted for the amount kept and shown here too.</div><DownloadBtn onClick={() => download('view=tests&csv=1')} /></div>
       <div className="overflow-x-auto bg-white rounded-2xl border-2 border-zinc-200"><table className="w-full"><thead><tr><th className={th + ' text-left'}>Order</th><th className={th}>Date</th><th className={th}>Total</th><th className={th + ' text-left'}>Why it is left out</th></tr></thead>
-        <tbody>{v.orders.length === 0 && <tr><td colSpan={4} className="p-4 text-sm text-zinc-400 font-bold">None.</td></tr>}{v.orders.map((o) => <tr key={o.order} className="border-t border-zinc-100"><td className={td + ' text-left'}>{o.order}</td><td className={td}>{o.date}</td><td className={td}>{numMoney(o.total)}</td><td className={td + ' text-left'}>{o.why}</td></tr>)}</tbody></table></div>
+        <tbody>{v.orders.length === 0 && <tr><td colSpan={4} className="p-4 text-sm text-zinc-400 font-bold">None.</td></tr>}{v.orders.map((o) => <tr key={o.order} className="border-t border-zinc-100"><td className={td + ' text-left'}>{o.order}</td><td className={td}>{o.date}</td><td className={td}>{numMoney(o.total)}</td><td className={td + ' text-left'}>{o.why}{o.counted ? ' (this order is in the totals for the amount kept)' : ''}</td></tr>)}</tbody></table></div>
     </div>
   );
 }

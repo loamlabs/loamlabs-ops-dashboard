@@ -46,7 +46,7 @@ function fakeStore(init = {}) {
         async loadRange(from, to) { return { orders: Object.values(s.orders).filter((o) => o.order_date >= from && o.order_date <= to), lines: Object.values(s.lines).filter((l) => l.order_date >= from && l.order_date <= to), taxes: s.taxes.filter((t) => t.order_date >= from && t.order_date <= to), refunds: Object.values(s.refunds).filter((r) => r.refund_date >= from && r.refund_date <= to) }; },
         async loadPayments() { return s.payments || []; },
         async loadQueueLines() { return Object.values(s.lines).filter((l) => !l.excluded && (['missing', 'estimated_margin'].includes(l.cost_source) || l.needs_check)); },
-        async loadExcludedOrders() { return Object.values(s.orders).filter((o) => o.test_order || o.cancelled); },
+        async loadExcludedOrders() { return Object.values(s.orders).filter((o) => o.test_order || o.cancelled || o.excluded_reason); },
         async findLines({ handle, title, lineIds, onlyQueue, fromMonth }) {
             return Object.values(s.lines).filter((l) => !l.excluded && (lineIds ? lineIds.includes(l.shopify_line_id) : (handle ? l.product_handle === handle : (!l.product_handle && l.product_title === title))) && (!onlyQueue || ['missing', 'estimated_margin'].includes(l.cost_source) || l.needs_check) && (!fromMonth || l.order_date >= fromMonth + '-01'));
         },
@@ -204,7 +204,7 @@ test('sync without the orders permission stops with plain words and reads nothin
     const store = fakeStore();
     const out = await runSync({ store, gql: gqlFor([[]], ['read_products']), now: NOW });
     assert.equal(out.ok, false); assert.match(out.error, /cannot read orders/); assert.match(out.error, /read_orders/);
-    assert.deepEqual(out.missingScopes.map((m) => m.handle).sort(), ['read_all_orders', 'read_orders', 'read_shopify_payments_payouts']);
+    assert.deepEqual(out.missingScopes.map((m) => m.handle).sort(), ['read_all_orders', 'read_orders', 'read_shopify_payments_accounts', 'read_shopify_payments_payouts']);
     assert.equal(Object.keys(store.orders).length, 0); assert.ok(store.state.lastError);
 });
 test('first sync without read_all_orders refuses, so 2026 is never silently skipped', async () => {
@@ -394,4 +394,48 @@ test('"Re-read all orders" resets the sync to the beginning and is audited', asy
     const store = fakeStore({ state: { initialDone: true, lastSyncedAt: '2027-02-01T00:00:00Z', run: { mode: 'updated' } } });
     const out = await handle({ method: 'POST', body: { action: 'resync_all' }, headers: { 'x-dashboard-auth': 'dash-pass' }, env, store });
     assert.equal(out.status, 200); assert.equal(store.state.initialDone, false); assert.equal(store.state.run, null); assert.equal(store.auditRows.at(-1).action, 'resync_all');
+});
+
+// ---------- job 1b ----------
+test('cancelled order where money was kept counts the kept amount as sales; a voided or fully refunded one stays out', () => {
+    const base = (o) => orderNode({ id: o.id, createdAt: '2026-11-25T18:00:00Z', cancelledAt: '2026-11-26T00:00:00Z', lines: [{ price: 146, cost: 50 }], ship: 25, total: 171, ...o });
+    const refund = { id: 'gid://shopify/Refund/1', createdAt: '2026-12-03T15:00:00Z', totalRefundedSet: M(141.8), refundShippingLines: { nodes: [{ subtotalAmountSet: M(25), taxAmountSet: M(0) }] }, refundLineItems: { nodes: [{ quantity: 1, restockType: 'CANCEL', subtotalSet: M(146), totalTaxSet: M(0), lineItem: { id: 'gid://shopify/LineItem/3000' } }] } };
+    const kept = S.mapOrder({ ...base({ id: 300, status: 'PARTIALLY_REFUNDED', refundsList: [refund] }), netPaymentSet: M(29.2), currentTotalTaxSet: M(0), currentShippingPriceSet: M(0) });
+    assert.equal(kept.order.cancelled, false); assert.match(kept.order.excluded_reason, /kept 29\.20/);
+    assert.equal(kept.refunds[0].items_cents, 11680);                 // money actually paid back for items (141.80 less 25.00 shipping)
+    assert.equal(kept.order.gross_cents - kept.refunds[0].items_cents, 2920);   // net sales over the life of the order = what was kept
+    assert.ok(kept.lines.every((l) => l.excluded));
+    const voided = S.mapOrder({ ...base({ id: 301, status: 'VOIDED' }), netPaymentSet: M(0) });
+    assert.equal(voided.order.cancelled, true);
+    const allBack = S.mapOrder({ ...base({ id: 302, status: 'REFUNDED' }), netPaymentSet: M(0) });
+    assert.equal(allBack.order.cancelled, true);
+    const months = R.buildMonthly({ orders: [S.orderRow(kept.order)], lines: kept.lines.map((l) => ({ ...l, unit_price: '146.00', line_discount: '0.00', unit_cost_at_sale: '50.0000', cost_source: 'shopify' })), refunds: kept.refunds.map(S.refundRow) });
+    assert.equal(months['2026-11'].net, 14600); assert.equal(months['2026-12'].net, -11680); assert.equal(months['2026-11'].orders, 1);
+    assert.equal(months['2026-11'].cogs, 0);   // no cost for a cancelled order
+});
+test('dating: a return with no money goes to the order month; order edits (items cancelled, no money) and paid refunds go on the refund day', () => {
+    const money0 = { id: 'gid://shopify/Refund/2', createdAt: '2026-12-09T02:00:00Z', totalRefundedSet: M(0), refundShippingLines: { nodes: [] }, refundLineItems: { nodes: [{ quantity: 1, restockType: 'RETURN', subtotalSet: M(1659.99), totalTaxSet: M(0), lineItem: { id: 'gid://shopify/LineItem/4000' } }] } };
+    const real = { id: 'gid://shopify/Refund/3', createdAt: '2026-12-09T02:00:00Z', totalRefundedSet: M(50), refundShippingLines: { nodes: [] }, refundLineItems: { nodes: [{ quantity: 1, restockType: 'RETURN', subtotalSet: M(50), totalTaxSet: M(0), lineItem: { id: 'gid://shopify/LineItem/4000' } }] } };
+    const editNoMoney = { ...real, id: 'gid://shopify/Refund/5', totalRefundedSet: M(0), refundLineItems: { nodes: [{ quantity: 1, restockType: 'CANCEL', subtotalSet: M(50), totalTaxSet: M(0), lineItem: { id: 'gid://shopify/LineItem/4000' } }] } };
+    const cancelItems = { ...real, id: 'gid://shopify/Refund/4', refundLineItems: { nodes: [{ quantity: 1, restockType: 'CANCEL', subtotalSet: M(50), totalTaxSet: M(0), lineItem: { id: 'gid://shopify/LineItem/4000' } }] } };
+    const mk = (refundsList) => S.mapOrder(orderNode({ id: 400, createdAt: '2026-11-25T18:00:00Z', lines: [{ price: 100 }], refundsList }));
+    assert.equal(mk([money0]).refunds[0].refund_date, '2026-11-25');
+    assert.equal(mk([real]).refunds[0].refund_date, '2026-12-08');   // 2:00 am UTC Dec 9 is Dec 8 in New York
+    assert.equal(mk([editNoMoney]).refunds[0].refund_date, '2026-12-08');   // #1360 in the key: the edit counts on the day of the edit
+    assert.equal(mk([cancelItems]).refunds[0].refund_date, '2026-12-08');   // a cancellation refund that paid money back is dated when it was paid
+});
+test('an edited order uses its current tax: the jurisdiction lines are scaled down, a refund of tax is not counted twice', () => {
+    const n = orderNode({ id: 500, state: 'NY', tax: 57.6, ship: 45, taxLines: [{ title: 'New York State Tax', rate: 0.04, channelLiable: false, priceSet: M(28.8) }, { title: 'Broome County Tax', rate: 0.04, channelLiable: false, priceSet: M(28.8) }], lines: [{ price: 100 }] });
+    n.currentTotalTaxSet = M(54);
+    const m = S.mapOrder(n);
+    assert.deepEqual(m.taxes.map((t) => t.amount_cents), [2700, 2700]); assert.equal(m.order.tax_cents, 5400);
+    const n2 = orderNode({ id: 501, state: 'NY', tax: 8, taxLines: [{ title: 'New York State Tax', rate: 0.08, channelLiable: false, priceSet: M(8) }], lines: [{ price: 100 }], refundsList: [{ id: 'gid://shopify/Refund/9', createdAt: '2027-02-12T00:00:00Z', totalRefundedSet: M(108), refundShippingLines: { nodes: [] }, refundLineItems: { nodes: [{ quantity: 1, restockType: 'RETURN', subtotalSet: M(100), totalTaxSet: M(8), lineItem: { id: 'x' } }] } }] });
+    n2.currentTotalTaxSet = M(0);   // all tax refunded: not an edit
+    assert.equal(S.mapOrder(n2).order.tax_cents, 800);
+});
+test('payouts: the Payments account permission is required too, and the error says which one', async () => {
+    const sc = await S.checkScopes(async () => ({ currentAppInstallation: { accessScopes: ['read_orders', 'read_all_orders', 'read_shopify_payments_payouts'].map((handle) => ({ handle })) } }));
+    assert.equal(sc.canReadPayouts, false); assert.deepEqual(sc.missing.map((m) => m.handle), ['read_shopify_payments_accounts']);
+    const bad = await S.readPayouts(async () => { throw new Error('Shopify: [{"message":"Access denied for shopifyPaymentsAccount field. Required access: the `read_shopify_payments` or the `read_shopify_payments_accounts` access scope.","locations":[]}]'); });
+    assert.equal(bad.ok, false); assert.match(bad.error, /read_shopify_payments_accounts/);
 });
