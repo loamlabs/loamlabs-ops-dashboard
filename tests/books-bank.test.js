@@ -115,7 +115,7 @@ test('vendor text: stops at the first number, three words at most, and is a piec
     }
 });
 test('starting rules: the SQL file holds exactly these rows, every category exists, and the privacy note is in', () => {
-    const sql = fs.readFileSync(path.join(__dirname, '..', 'sql', 'books_003_bank.sql'), 'utf8');
+    const sql = fs.readFileSync(path.join(__dirname, '..', 'sql', 'books_003_bank.sql'), 'utf8').replace(/\r\n/g, '\n');
     assert.ok(sql.includes(seedSql())); assert.equal((sql.match(/insert into public\.books_vendor_rules/g) || []).length, SEED_RULES.length);
     const cats = require('../lib/books/bank/memory-store').CATEGORIES.map((c) => c.name);
     for (const r of SEED_RULES) if (r.category) assert.ok(cats.includes(r.category), r.category);
@@ -266,7 +266,7 @@ test('privacy: no statement parser or stored row keeps a long number, a memo, a 
     assert.ok(!/\d{9,}/.test(csvr.lines[0].description));
     const src = ['chase-checking', 'chase-card', 'fidelity-card', 'card-csv', 'engine', 'handler', 'store', 'common', 'index', 'pdf-text'].map((f) => fs.readFileSync(path.join(__dirname, '..', 'lib', 'books', 'bank', f + '.js'), 'utf8')).join('\n');
     assert.ok(!/console\.(log|error|warn|info)/.test(src)); assert.ok(!/writeFile|createWriteStream/.test(src), 'the uploaded file is never written to disk');
-    const sql = fs.readFileSync(path.join(__dirname, '..', 'sql', 'books_003_bank.sql'), 'utf8');
+    const sql = fs.readFileSync(path.join(__dirname, '..', 'sql', 'books_003_bank.sql'), 'utf8').replace(/\r\n/g, '\n');
     assert.match(sql, /last4\s+text not null unique check \(last4 ~ '\^\[0-9\]\{4\}\$'\)/);
     assert.ok(!/\b(pdf_data|file_bytes|bytea|memo|routing_number|account_number)\b/i.test(sql.replace(/--.*$/gm, '')));
 });
@@ -292,4 +292,11 @@ test('the real 2026 statements all read and reconcile (skipped unless BOOKS_STAT
     const files = fs.readdirSync(dir).filter((f) => f.endsWith('.pdf'));
     assert.ok(files.length >= 30);
     for (const f of files) { const r = await parseStatement(fs.readFileSync(dir + f), { fileName: f }); assert.equal(r.ok, true, f + ' ' + r.error); assert.equal(r.reconciliation.ok, true, f + ' ' + r.reconciliation.note); assert.ok(r.lines.length > 0, f); }
+});
+
+test('the PDF reader is set up so it also works on Vercel: worker preloaded by name, and the files are traced into the function', () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'lib', 'books', 'bank', 'pdf-text.js'), 'utf8');
+    assert.match(src, /globalThis\.pdfjsWorker = await import\('pdfjs-dist\/legacy\/build\/pdf\.worker\.mjs'\)/);
+    const cfg = fs.readFileSync(path.join(__dirname, '..', 'next.config.js'), 'utf8');
+    assert.match(cfg, /outputFileTracingIncludes/); assert.match(cfg, /pdfjs-dist\/legacy\/build/); assert.match(cfg, /serverExternalPackages: \['pdfjs-dist'\]/);
 });
