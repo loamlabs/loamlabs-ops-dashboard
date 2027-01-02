@@ -38,9 +38,10 @@ export default function Books({ getAuth }) {
   const loadStatus = useCallback(async () => { const { ok, data } = await call('view=status'); if (ok) setStatus(data); else setNote({ kind: 'bad', text: data.error || 'Could not load.' }); }, [call]);
   useEffect(() => { loadStatus(); }, [loadStatus, tick]);
 
-  const syncNow = async () => {
+  const syncNow = async (again) => {
     setBusy('sync'); setNote(null);
     try {
+      if (again === 'all') { const r = await call('', { action: 'resync_all' }); if (!r.data.ok) { setNote({ kind: 'bad', text: r.data.error || 'Could not start.' }); return; } }
       let total = 0;
       for (let i = 0; i < 40; i++) {
         const { data } = await call('', { action: 'sync' });
@@ -60,7 +61,8 @@ export default function Books({ getAuth }) {
         {SUBS.map(([k, label]) => <button key={k} onClick={() => setSub(k)} className={`${btn} ${sub === k ? 'bg-zinc-900 text-white border-zinc-900' : 'bg-white text-zinc-700 border-zinc-300'}`}>{label}</button>)}
         <div className="flex-grow" />
         <div className="text-[11px] text-zinc-500 text-right">Last synced: <b>{when(st.lastOkAt)}</b></div>
-        <button disabled={!!busy} onClick={syncNow} className={`${btn} bg-white text-zinc-800 border-zinc-300 flex items-center gap-2`}><RefreshCcw size={12} className={busy === 'sync' ? 'animate-spin' : ''} /> Sync now</button>
+        <button disabled={!!busy} onClick={() => syncNow()} className={`${btn} bg-white text-zinc-800 border-zinc-300 flex items-center gap-2`}><RefreshCcw size={12} className={busy === 'sync' ? 'animate-spin' : ''} /> Sync now</button>
+        <button disabled={!!busy} title="Reads every order from 1 Jan 2026 again. Costs you typed or that are already frozen do not change." onClick={() => { if (window.confirm('Read every order again from 1 Jan 2026? Costs already set stay as they are.')) syncNow('all'); }} className={`${btn} bg-white text-zinc-600 border-zinc-300`}>Re-read all orders</button>
       </div>
       {note && <div className={`mb-4 p-3 rounded-xl text-sm font-bold ${note.kind === 'ok' ? 'bg-green-50 text-green-900 border border-green-300' : 'bg-red-50 text-red-900 border border-red-300'}`}>{note.text}</div>}
       {st.lastError && <div className="mb-4 p-3 rounded-xl text-sm font-bold bg-red-50 text-red-900 border border-red-300 flex gap-2"><AlertTriangle size={16} className="shrink-0 mt-0.5" /><span>Last sync problem ({when(st.lastErrorAt)}): {st.lastError}</span></div>}
@@ -231,9 +233,9 @@ function Tests({ call, download, tick }) {
   if (!v) return <div className="text-zinc-400 text-sm font-bold">Loading...</div>;
   return (
     <div>
-      <div className="mb-3 flex items-center gap-3"><div className="text-sm text-zinc-700">These orders are left out of every total. Test orders (discount code "test", order numbers #1457 to #1460, tag "test") and cancelled or voided orders.</div><DownloadBtn onClick={() => download('view=tests&csv=1')} /></div>
+      <div className="mb-3 flex items-center gap-3"><div className="text-sm text-zinc-700">These orders are left out of every total. Test orders (discount code "test", order numbers #1457 to #1460, tag "test") and cancelled or voided orders. A cancelled order where you kept some money is counted for the amount kept and shown here too.</div><DownloadBtn onClick={() => download('view=tests&csv=1')} /></div>
       <div className="overflow-x-auto bg-white rounded-2xl border-2 border-zinc-200"><table className="w-full"><thead><tr><th className={th + ' text-left'}>Order</th><th className={th}>Date</th><th className={th}>Total</th><th className={th + ' text-left'}>Why it is left out</th></tr></thead>
-        <tbody>{v.orders.length === 0 && <tr><td colSpan={4} className="p-4 text-sm text-zinc-400 font-bold">None.</td></tr>}{v.orders.map((o) => <tr key={o.order} className="border-t border-zinc-100"><td className={td + ' text-left'}>{o.order}</td><td className={td}>{o.date}</td><td className={td}>{numMoney(o.total)}</td><td className={td + ' text-left'}>{o.why}</td></tr>)}</tbody></table></div>
+        <tbody>{v.orders.length === 0 && <tr><td colSpan={4} className="p-4 text-sm text-zinc-400 font-bold">None.</td></tr>}{v.orders.map((o) => <tr key={o.order} className="border-t border-zinc-100"><td className={td + ' text-left'}>{o.order}</td><td className={td}>{o.date}</td><td className={td}>{numMoney(o.total)}</td><td className={td + ' text-left'}>{o.why}{o.counted ? ' (this order is in the totals for the amount kept)' : ''}</td></tr>)}</tbody></table></div>
     </div>
   );
 }
