@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { RefreshCcw, AlertTriangle, Download } from 'lucide-react';
 import { Statements, Review, BankLines, Spending } from './BooksBank';
 
@@ -146,47 +146,78 @@ function Sales({ call, download, tick, setNote }) {
 
 function Queue({ call, download, tick, setNote, onChange }) {
   const [v, setV] = useState(null);
-  const [draft, setDraft] = useState({});   // key -> { method, value, spokes, saveRule, scope, fromMonth }
+  const [draft, setDraft] = useState({});   // group id -> { method, value, spokes, saveRule, scope, fromMonth }
   const [busy, setBusy] = useState('');
-  const load = useCallback(async () => { const { ok, data } = await call('view=queue'); if (ok) setV(data); else setNote({ kind: 'bad', text: data.error || 'Could not load.' }); }, [call, setNote]);
+  const [f, setF] = useState({ vendor: '', type: '', hide: false });
+  const [split, setSplit] = useState([]);   // product keys whose freehub choice is split out
+  const [pre, setPre] = useState(null);     // CSV preview { csv, preview }
+  const fileRef = useRef(null);
+  const qs = useCallback(() => `view=queue&vendor=${encodeURIComponent(f.vendor)}&type=${encodeURIComponent(f.type)}&min=${f.hide ? 50 : 0}&split=${encodeURIComponent(split.join(','))}`, [f, split]);
+  const load = useCallback(async () => { const { ok, data } = await call(qs()); if (ok) setV(data); else setNote({ kind: 'bad', text: data.error || 'Could not load.' }); }, [call, qs, setNote]);
   useEffect(() => { load(); }, [load, tick]);
   if (!v) return <div className="text-zinc-400 text-sm font-bold">Loading...</div>;
-  const q = v.queue;
-  const d = (g) => ({ method: g.isI9Spokes ? 'per_spoke' : 'per_unit', value: '', spokes: '', saveRule: !!g.handle, scope: 'queue', fromMonth: g.firstMonth, ...(draft[g.key] || {}) });
-  const set = (g, patch) => setDraft((x) => ({ ...x, [g.key]: { ...d(g), ...patch } }));
-  const save = async (g) => {
-    const f = d(g); setBusy(g.key);
-    const { data } = await call('', { action: 'set_cost', handle: g.handle, title: g.handle ? undefined : g.title, vendor: g.vendor, method: f.method, value: f.value, spokes: f.spokes, saveRule: f.saveRule && !!g.handle, scope: f.scope, fromMonth: f.fromMonth });
+  const d = (g) => ({ method: g.isI9Spokes ? 'per_spoke' : 'per_unit', value: '', spokes: '', saveRule: !!g.handle, scope: 'queue', fromMonth: g.firstMonth, ...(draft[g.id] || {}) });
+  const set = (g, patch) => setDraft((x) => ({ ...x, [g.id]: { ...d(g), ...patch } }));
+  const done = (data, text) => { setNote({ kind: 'ok', text }); load(); onChange(); return data; };
+  const save = async (g, service) => {
+    const fm = d(g); setBusy(g.id);
+    const { data } = await call('', { action: 'set_group_cost', groupId: g.id, split, method: service ? 'per_unit' : fm.method, value: service ? '0' : fm.value, spokes: fm.spokes, saveRule: service ? !!g.handle : fm.saveRule && !!g.handle, scope: service ? 'queue' : fm.scope, fromMonth: fm.fromMonth, service: !!service });
     setBusy('');
-    if (data.ok) { setNote({ kind: 'ok', text: `Cost saved on ${data.updated} line${data.updated === 1 ? '' : 's'}${data.ruleId ? ' and kept as a rule for this product' : ''}.` }); setDraft((x) => { const n = { ...x }; delete n[g.key]; return n; }); load(); onChange(); } else setNote({ kind: 'bad', text: data.error || 'That did not save.' });
+    if (data.ok) { setDraft((x) => { const n = { ...x }; delete n[g.id]; return n; }); done(data, `Cost saved on ${data.updated} line${data.updated === 1 ? '' : 's'}${data.ruleId ? ' and kept as a rule for this product and choice (any freehub)' : ''}.`); } else setNote({ kind: 'bad', text: data.error || 'That did not save.' });
   };
+  const pickCsv = async (file) => { if (!file) return; const text = await file.text(); const { data } = await call('', { action: 'queue_csv', csv: text, confirm: false }); if (data.ok) setPre({ csv: text, preview: data }); else setNote({ kind: 'bad', text: data.error || 'Could not read that file.' }); };
+  const confirmCsv = async () => { setBusy('csv'); const { data } = await call('', { action: 'queue_csv', csv: pre.csv, confirm: true }); setBusy(''); if (data.ok) { setPre(null); done(data, `${data.applied} group${data.applied === 1 ? '' : 's'} filled from the file (${data.lines} lines).${data.failed.length ? ' ' + data.failed.length + ' could not be applied: ' + data.failed[0].error : ''}`); } else setNote({ kind: 'bad', text: data.error || 'That did not save.' }); };
+  const p = v.progress;
+  const toggleSplit = (g) => setSplit((s) => (s.includes(g.productKey) ? s.filter((x) => x !== g.productKey) : [...s, g.productKey]));
+  const card = (g, service) => { const fm = d(g); return (   // called as a function (not a component) so typing in a box never loses focus
+    <div className={`mb-3 p-4 bg-white rounded-2xl border-2 ${g.wide ? 'border-amber-300' : 'border-zinc-200'}`}>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex-grow min-w-[260px]">
+          <div className="font-black text-sm text-zinc-900">{g.title} <span className="text-zinc-400 font-bold text-[10px] uppercase ml-1">{g.vendor || ''}{g.reportType ? ' · ' + g.reportType : ''}</span></div>
+          {!service && <div className="text-[12px] font-bold text-zinc-700">{g.label || 'no options'}{g.hadFreehub && !g.split ? ' / any freehub' : ''}{g.split ? ' (split by freehub)' : ''}</div>}
+          <div className="text-[11px] text-zinc-500">{g.lines} line{g.lines === 1 ? '' : 's'} · {g.units} unit{g.units === 1 ? '' : 's'} · sales {cents(g.sales)} · price {g.priceLow === null ? '-' : g.priceLow === g.priceHigh ? cents(g.priceLow) : `${cents(g.priceLow)} to ${cents(g.priceHigh)}`} · guessed cost {cents(g.estUnit)} each · {Object.entries(g.reasons).map(([k, n]) => `${k} x${n}`).join(', ')}</div>
+          {g.isI9Spokes && <div className="text-[11px] text-amber-700 font-bold">Industry Nine System spokes: the cost depends on the hub hole count. Type the cost per spoke and how many spokes each unit has.</div>}
+        </div>
+        {service ? <button disabled={!!busy} onClick={() => save(g, true)} className={`${btn} bg-zinc-900 text-white border-zinc-900`}>{busy === g.id ? 'Saving...' : 'No product cost ($0.00)'}</button> : (<>
+          <select value={fm.method} onChange={(e) => set(g, { method: e.target.value })} className="p-2 rounded-lg border border-zinc-300 text-sm"><option value="per_unit">$ each</option><option value="per_spoke">$ per spoke</option><option value="percent">% of selling price</option></select>
+          <input value={fm.value} onChange={(e) => set(g, { value: e.target.value })} placeholder={fm.method === 'percent' ? 'percent' : 'dollars'} className="w-24 p-2 rounded-lg border border-zinc-300 text-sm text-right" />
+          {fm.method === 'per_spoke' && <input value={fm.spokes} onChange={(e) => set(g, { spokes: e.target.value })} placeholder="spokes each" className="w-24 p-2 rounded-lg border border-zinc-300 text-sm text-right" />}
+          <button disabled={!!busy || !fm.value} onClick={() => save(g)} className={`${btn} bg-zinc-900 text-white border-zinc-900`}>{busy === g.id ? 'Saving...' : 'Save cost'}</button></>)}
+      </div>
+      {g.wide && <div className="mt-2 p-2 rounded-lg bg-amber-50 text-amber-900 text-[12px] font-bold">Prices in this group vary a lot; check before saving. <button className="underline" onClick={() => toggleSplit(g)}>{g.split ? 'Group the freehubs together again' : 'Split by freehub'}</button></div>}
+      {service && <div className="mt-1 text-[11px] text-zinc-500">Your own labour is not a cost of goods (your accountant decides), so this is a one-click $0.00. It saves a rule for this product.</div>}
+      {!service && <div className="mt-2 flex flex-wrap items-center gap-4 text-[11px] text-zinc-600">
+        <label className="flex items-center gap-1"><input type="checkbox" disabled={!g.handle} checked={fm.saveRule && !!g.handle} onChange={(e) => set(g, { saveRule: e.target.checked })} /> save as a rule for this product and choice{!g.handle ? ' (custom item: not possible)' : ''}</label>
+        <label className="flex items-center gap-1"><input type="radio" checked={fm.scope === 'queue'} onChange={() => set(g, { scope: 'queue' })} /> these lines only</label>
+        <label className="flex items-center gap-1"><input type="radio" checked={fm.scope === 'all_from_month'} onChange={() => set(g, { scope: 'all_from_month' })} /> every line of this choice from <input value={fm.fromMonth || ''} onChange={(e) => set(g, { fromMonth: e.target.value })} className="w-20 p-1 rounded border border-zinc-300 text-right" placeholder="year-month" /> on (replaces costs already set)</label>
+        <details><summary className="cursor-pointer font-black uppercase text-zinc-600">Variants inside ({g.variants.length})</summary><div className="mt-1">{g.variants.map((x) => <div key={x.title}>{x.title}: {x.lines} line{x.lines === 1 ? '' : 's'}, {x.units} unit{x.units === 1 ? '' : 's'}</div>)}</div></details>
+      </div>}
+    </div>); };
   return (
     <div>
       <div className="mb-3 p-4 rounded-2xl bg-white border-2 border-zinc-200 flex flex-wrap items-center gap-4">
-        <div className="text-sm"><b>{q.totalLines}</b> line{q.totalLines === 1 ? '' : 's'} still estimated or needing a check, <b>{cents(q.totalSales)}</b> of sales. Their cost is guessed from the selling price (fallback margin {v.fallbackMarginPct}%) until you type a real one.</div>
+        <div className="text-sm"><b>{p.done} of {p.total}</b> groups done, <b>{cents(p.stillSales)}</b> of sales still estimated. {v.totals.lines} line{v.totals.lines === 1 ? '' : 's'} in {v.groups.length + v.services.length} group{v.groups.length + v.services.length === 1 ? '' : 's'} shown. Their cost is guessed from the selling price (fallback margin {v.fallbackMarginPct}%) until you type a real one.{v.hiddenGroups ? ` ${v.hiddenGroups} small group${v.hiddenGroups === 1 ? '' : 's'} (${cents(v.hiddenSales)}) hidden.` : ''}</div>
         <div className="flex-grow" />
-        <DownloadBtn onClick={() => download('view=queue&csv=1')} />
+        <DownloadBtn onClick={() => download(qs() + '&csv=1')} label="Download queue as CSV" />
+        <input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden" onChange={(e) => { pickCsv(e.target.files[0]); e.target.value = ''; }} />
+        <button onClick={() => fileRef.current && fileRef.current.click()} className={`${btn} bg-white text-zinc-700 border-zinc-300`}>Upload filled CSV</button>
       </div>
-      {q.groups.length === 0 && <div className="text-zinc-400 text-sm font-bold">Nothing to check. Every line has a cost.</div>}
-      {q.groups.map((g) => { const f = d(g); return (
-        <div key={g.key} className="mb-3 p-4 bg-white rounded-2xl border-2 border-zinc-200">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex-grow min-w-[260px]">
-              <div className="font-black text-sm text-zinc-900">{g.title} <span className="text-zinc-400 font-bold text-[10px] uppercase ml-1">{g.vendor || ''}{g.productType ? ' · ' + g.productType : ''}</span></div>
-              <div className="text-[11px] text-zinc-500">{g.lines} line{g.lines === 1 ? '' : 's'} · {g.units} unit{g.units === 1 ? '' : 's'} · sales {cents(g.sales)} · guessed cost {cents(g.estimatedCost)} · {Object.entries(g.reasons).map(([k, n]) => `${k} x${n}`).join(', ')}</div>
-              {g.isI9Spokes && <div className="text-[11px] text-amber-700 font-bold">Industry Nine System spokes: the cost depends on the hub hole count. Type the cost per spoke and how many spokes each unit has.</div>}
-            </div>
-            <select value={f.method} onChange={(e) => set(g, { method: e.target.value })} className="p-2 rounded-lg border border-zinc-300 text-sm"><option value="per_unit">$ each</option><option value="per_spoke">$ per spoke</option><option value="percent">% of selling price</option></select>
-            <input value={f.value} onChange={(e) => set(g, { value: e.target.value })} placeholder={f.method === 'percent' ? 'percent' : 'dollars'} className="w-24 p-2 rounded-lg border border-zinc-300 text-sm text-right" />
-            {f.method === 'per_spoke' && <input value={f.spokes} onChange={(e) => set(g, { spokes: e.target.value })} placeholder="spokes each" className="w-24 p-2 rounded-lg border border-zinc-300 text-sm text-right" />}
-            <button disabled={!!busy || !f.value} onClick={() => save(g)} className={`${btn} bg-zinc-900 text-white border-zinc-900`}>{busy === g.key ? 'Saving...' : 'Save cost'}</button>
-          </div>
-          <div className="mt-2 flex flex-wrap items-center gap-4 text-[11px] text-zinc-600">
-            <label className="flex items-center gap-1"><input type="checkbox" disabled={!g.handle} checked={f.saveRule && !!g.handle} onChange={(e) => set(g, { saveRule: e.target.checked })} /> save as a rule for this product{!g.handle ? ' (custom item: not possible)' : ''}</label>
-            <label className="flex items-center gap-1"><input type="radio" checked={f.scope === 'queue'} onChange={() => set(g, { scope: 'queue' })} /> these lines only</label>
-            <label className="flex items-center gap-1"><input type="radio" checked={f.scope === 'all_from_month'} onChange={() => set(g, { scope: 'all_from_month' })} /> every line of this product from <input value={f.fromMonth || ''} onChange={(e) => set(g, { fromMonth: e.target.value })} className="w-20 p-1 rounded border border-zinc-300 text-right" placeholder="year-month" /> on (replaces costs already set)</label>
-          </div>
-        </div>); })}
+      <div className="mb-3 flex flex-wrap items-center gap-3 text-[12px] text-zinc-600">
+        <select value={f.vendor} onChange={(e) => setF({ ...f, vendor: e.target.value })} className="p-2 rounded-lg border border-zinc-300 text-sm"><option value="">All vendors</option>{v.vendors.map((x) => <option key={x}>{x}</option>)}</select>
+        <select value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })} className="p-2 rounded-lg border border-zinc-300 text-sm"><option value="">All report types</option>{v.types.map((x) => <option key={x}>{x}</option>)}</select>
+        <label className="flex items-center gap-1"><input type="checkbox" checked={f.hide} onChange={(e) => setF({ ...f, hide: e.target.checked })} /> hide groups under $50 of sales</label>
+      </div>
+      {pre && (
+        <div className="mb-4 p-4 bg-white rounded-2xl border-2 border-zinc-900">
+          <div className="font-black text-sm mb-1">Preview of the filled file</div>
+          <div className="text-[12px] text-zinc-700 mb-2"><b>{pre.preview.change.length}</b> group{pre.preview.change.length === 1 ? '' : 's'} will change ({cents(pre.preview.totalSales)} of sales), <b>{pre.preview.skipped}</b> row{pre.preview.skipped === 1 ? '' : 's'} skipped (nothing typed), <b className={pre.preview.errors.length ? 'text-red-700' : ''}>{pre.preview.errors.length}</b> with errors. Each changed group makes a rule and an audit entry.</div>
+          {pre.preview.change.slice(0, 40).map((c) => <div key={c.groupId} className="text-[12px]">{c.product} · {c.choice || 'no options'}: {c.method === 'percent' ? c.value + '% of price' : '$' + c.value + ' each'} ({c.lines} line{c.lines === 1 ? '' : 's'}, {cents(c.sales)})</div>)}
+          {pre.preview.errors.map((e) => <div key={e.row} className="text-[12px] text-red-700 font-bold">Row {e.row}: {e.message}</div>)}
+          <div className="mt-3 flex gap-2"><button disabled={!!busy || !pre.preview.change.length} onClick={confirmCsv} className={`${btn} bg-zinc-900 text-white border-zinc-900`}>{busy === 'csv' ? 'Saving...' : 'Confirm and save'}</button><button onClick={() => setPre(null)} className={`${btn} bg-white text-zinc-700 border-zinc-300`}>Cancel</button></div>
+        </div>)}
+      {v.services.length > 0 && (<div className="mb-4"><h3 className="text-sm font-black uppercase text-zinc-700 mb-2">Services and labour ({v.services.length})</h3>{v.services.map((g) => <React.Fragment key={g.id}>{card(g, true)}</React.Fragment>)}</div>)}
+      {v.groups.length === 0 && v.services.length === 0 && <div className="text-zinc-400 text-sm font-bold">Nothing to check. Every line has a cost.</div>}
+      {v.groups.map((g) => <React.Fragment key={g.id}>{card(g, false)}</React.Fragment>)}
     </div>
   );
 }
