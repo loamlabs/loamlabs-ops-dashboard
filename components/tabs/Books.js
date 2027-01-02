@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { RefreshCcw, AlertTriangle, Download } from 'lucide-react';
 import AmazonSales from './BooksAmazonSales';
 import FilingCheck from './BooksFilingCheck';
+import Income from './BooksIncome';
 import { Statements, Review, BankLines, Spending, FiledLines } from './BooksBank';
 import { AmazonPage, EquipmentPage, PaidOutsidePage } from './BooksAmazon';
 
@@ -136,6 +137,7 @@ function Sales({ call, download, tick, setNote }) {
         </table>
       </div>
       {v.amazon && v.amazon.monthly && v.amazon.monthly.months.length > 0 && <div className="mb-4 p-3 rounded-xl text-xs bg-zinc-50 border border-zinc-200"><b>Amazon channel {year}</b> (separate from the Shopify table above; see Amazon sales): gross sales {cents(v.amazon.monthly.totals.gross)}, refunds {cents(v.amazon.monthly.totals.refunds)}, Amazon fees {cents(v.amazon.monthly.totals.feesTotal)}, advertising {cents(v.amazon.monthly.totals.advertising)}, gross profit {cents(v.amazon.monthly.totals.profit)}{v.amazon.monthly.totals.depositsEstimate ? <>; plus deposits from months with no report (net of fees, estimate) {cents(v.amazon.monthly.totals.depositsEstimate)}</> : null}.</div>}
+      <Income income={v.income} year={year} download={download} />
       <div className="text-[11px] text-zinc-500 mb-6">Revenue = net sales + shipping charged. Tax collected is shown but is never revenue. Returns count in the month of the refund. Margin = gross profit / revenue. Orders marked as tests, cancelled or voided are left out (see the Left out page).</div>
       <div className="flex flex-wrap items-center gap-2 mb-6 text-[12px] text-zinc-600">Fallback margin for lines with no cost: <input value={margin} onChange={(e) => setMargin(e.target.value)} className="w-16 p-1 rounded-lg border border-zinc-300 text-sm text-right" />%
         <button className={`${btn} bg-white text-zinc-700 border-zinc-300`} onClick={async () => { const { data } = await call('', { action: 'save_setting', key: 'fallback_margin_pct', value: margin }); setNote(data.ok ? { kind: 'ok', text: 'Saved. Estimated lines use it from the next sync.' } : { kind: 'bad', text: data.error }); }}>Save</button></div>

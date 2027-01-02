@@ -10,9 +10,9 @@ const btn = 'px-4 py-2 rounded-xl font-black uppercase italic text-[10px] border
 const th = 'px-1.5 py-2 text-[10px] leading-tight font-black uppercase text-zinc-500 text-right align-bottom';
 const td = 'px-1.5 py-1.5 text-xs text-right tabular-nums whitespace-nowrap';
 const tdWrap = 'px-1.5 py-1.5 text-xs text-left align-top';
-const FLAG_LABEL = { business: 'Business expense', cost_of_goods: 'Cost of goods', personal: 'Personal (not business)', owner_transfer: 'Owner transfer', card_payment: 'Card payment (own card)', payout: 'Shopify payout', sales_tax_payment: 'Sales tax payment', sales_tax_refund: 'Sales tax refund', amazon_payout: 'Amazon sales payout', review: 'Needs review' };
+const FLAG_LABEL = { business: 'Business expense', cost_of_goods: 'Cost of goods', personal: 'Personal (not business)', owner_transfer: 'Owner transfer', card_payment: 'Card payment (own card)', payout: 'Shopify payout', sales_tax_payment: 'Sales tax payment', sales_tax_refund: 'Sales tax refund', amazon_payout: 'Amazon sales payout', service_income: 'Service income', review: 'Needs review' };
 // the same flags worded for money coming IN
-const FLAG_LABEL_IN = { review: 'Other income / not sure (leave in review)', amazon_payout: 'Amazon sales payout (my Amazon seller sales)', business: 'Refund of a business purchase (reduces that category)', cost_of_goods: 'Refund of cost of goods (reduces it)', payout: 'Shopify payout', owner_transfer: 'Owner contribution', card_payment: 'Card payment / move', sales_tax_refund: 'Sales tax refund', personal: 'Personal (not business)' };
+const FLAG_LABEL_IN = { review: 'Other income / not sure (leave in review)', service_income: 'Service income (not Shopify or Amazon sales)', amazon_payout: 'Amazon sales payout (my Amazon seller sales)', business: 'Refund of a business purchase (reduces that category)', cost_of_goods: 'Refund of cost of goods (reduces it)', payout: 'Shopify payout', owner_transfer: 'Owner contribution', card_payment: 'Card payment / move', sales_tax_refund: 'Sales tax refund', personal: 'Personal (not business)' };
 const OUTC = 'text-red-700', INC = 'text-green-700';
 const outCell = (a) => (Number(a) < 0 ? <span className={OUTC}>{numMoney(-Number(a))}</span> : '');
 const inCell = (a) => (Number(a) >= 0 ? <span className={INC}>{numMoney(a)}</span> : '');

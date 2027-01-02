@@ -60,6 +60,6 @@ alter table public.books_amz_sales_lines enable row level security;
 
 -- the new flag "Amazon sales payout" on bank lines and vendor rules (all flags listed, so this works whatever order the SQL files are run in)
 alter table public.books_bank_lines drop constraint if exists books_bank_lines_flag_check;
-alter table public.books_bank_lines add constraint books_bank_lines_flag_check check (flag in ('business','cost_of_goods','personal','owner_transfer','card_payment','payout','sales_tax_payment','sales_tax_refund','amazon_payout','review'));
+alter table public.books_bank_lines add constraint books_bank_lines_flag_check check (flag in ('business','cost_of_goods','personal','owner_transfer','card_payment','payout','sales_tax_payment','sales_tax_refund','amazon_payout','service_income','review'));
 alter table public.books_vendor_rules drop constraint if exists books_vendor_rules_flag_check;
-alter table public.books_vendor_rules add constraint books_vendor_rules_flag_check check (flag in ('business','personal','owner_transfer','card_payment','payout','sales_tax_payment','sales_tax_refund','amazon_payout','review'));
+alter table public.books_vendor_rules add constraint books_vendor_rules_flag_check check (flag in ('business','personal','owner_transfer','card_payment','payout','sales_tax_payment','sales_tax_refund','amazon_payout','service_income','review'));

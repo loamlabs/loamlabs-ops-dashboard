@@ -23,7 +23,7 @@ export default function FilingCheck({ call, download, tick, setNote, onChange })
     await load(); if (onChange && action === 'filing_apply') onChange();
   };
   if (!v) return <div className="text-zinc-400 text-sm font-bold">Loading...</div>;
-  const T = v.totals, FL = [['business', 'Business expenses'], ['cost_of_goods', 'Cost of goods purchases'], ['personal', 'Personal'], ['owner_transfer', 'Owner transfers'], ['payout', 'Shopify payouts'], ['amazon_payout', 'Amazon payouts'], ['card_payment', 'Card payments'], ['review', 'Still in Review']];
+  const T = v.totals, FL = [['business', 'Business expenses'], ['cost_of_goods', 'Cost of goods purchases'], ['personal', 'Personal'], ['owner_transfer', 'Owner transfers'], ['payout', 'Shopify payouts'], ['amazon_payout', 'Amazon payouts'], ['service_income', 'Service income'], ['card_payment', 'Card payments'], ['review', 'Still in Review']];
   return (
     <div>
       <div className="mb-3 flex flex-wrap items-center gap-2">
