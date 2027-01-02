@@ -338,7 +338,8 @@ test('privacy: the Shopify query asks for no customer field, and no table or sto
 });
 test('privacy: the books code never logs and never reads key files', () => {
     const dir = path.join(__dirname, '..', 'lib', 'books');
-    for (const f of fs.readdirSync(dir)) { const src = fs.readFileSync(path.join(dir, f), 'utf8'); assert.ok(!/console\.(log|error|warn|info)/.test(src), f + ' logs'); }
+    const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : /\.js$/.test(e.name) ? [path.join(d, e.name)] : []));
+    for (const f of walk(dir)) { const src = fs.readFileSync(f, 'utf8'); assert.ok(!/console\.(log|error|warn|info)/.test(src), f + ' logs'); }
     const api = fs.readFileSync(path.join(__dirname, '..', 'pages', 'api', 'books.js'), 'utf8');
     assert.ok(!/console\./.test(api));
 });
