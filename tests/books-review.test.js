@@ -250,7 +250,7 @@ test('handler: edit one line, bulk, history, confirmation for linked rows, re-ch
 // ---------- SQL + missing SQL ----------
 test('SQL file: the two flags, the link column, the direction column and the seed rules, safe to run twice', () => {
     const sql = fs.readFileSync(path.join(__dirname, '..', 'sql', 'books_005_review_signs.sql'), 'utf8').replace(/\r\n/g, '\n');
-    assert.match(sql, /sales_tax_payment','sales_tax_refund','review'/); assert.match(sql, /add column if not exists tax_payment_id bigint/); assert.match(sql, /add column if not exists direction text/);
+    assert.match(sql, /sales_tax_payment','sales_tax_refund','amazon_payout','review'/); assert.match(sql, /add column if not exists tax_payment_id bigint/); assert.match(sql, /add column if not exists direction text/);
     assert.ok(sql.includes(seedSql005())); assert.equal((sql.match(/insert into public\.books_vendor_rules/g) || []).length, SEED_RULES_005.length);
     assert.ok(!/drop\s+table/i.test(sql)); assert.equal((sql.match(/drop constraint if exists/g) || []).length, 3);
     assert.ok(SEED_RULES_005.every((r) => r.account_last4 === '4924' && ['out', 'in'].includes(r.direction)));
